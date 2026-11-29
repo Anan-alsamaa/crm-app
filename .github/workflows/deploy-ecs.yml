@@ -782,9 +782,29 @@ jobs:
              */
             if (process.argv[2] === "directus") {
               const c = td.containerDefinitions[0];
-              c.environment = (c.environment || []).filter((e) => e.name !== "REDIS_PERMISSIONS_NAMESPACE");
-              c.environment.push({ name: "REDIS_PERMISSIONS_NAMESPACE", value: "{" + process.argv[3] + "-permissions}" });
-              console.log("REDIS_PERMISSIONS_NAMESPACE ->", "{" + process.argv[3] + "-permissions}");
+              /*
+               * EVERY ENVIRONMENT OWNS ITS DIRECTUS NAMESPACES (29 Nov 2026).
+               * Prod ran on the Directus DEFAULT schema-cache / messenger /
+               * sync names on a Redis shared with staging, so anything that
+               * wrote to the defaults wrote into PROD's schema: on 29 Nov prod
+               * read conversations with staging's ai_* columns ("column
+               * conversations.ai_draft does not exist"), every chat read
+               * failed, and agents' replies were not sent until the system
+               * cache was cleared. Derived from the environment, so staging
+               * keeps exactly the names it already had (set by hand on 2 Nov)
+               * and prod can no longer share a key with anything.
+               */
+              const ns = {
+                REDIS_PERMISSIONS_NAMESPACE: "{" + process.argv[3] + "-permissions}",
+                CACHE_NAMESPACE: process.argv[3] + "-system-cache",
+                MESSENGER_NAMESPACE: process.argv[3] + "-directus",
+                SYNCHRONIZATION_NAMESPACE: process.argv[3] + "-directus-sync",
+              };
+              c.environment = (c.environment || []).filter((e) => !(e.name in ns));
+              for (const [name, value] of Object.entries(ns)) {
+                c.environment.push({ name, value });
+                console.log(name, "->", value);
+              }
             }
             fs.writeFileSync("/tmp/taskdef.json", JSON.stringify(td, null, 2));
             console.log("image ->", process.argv[1]);
