@@ -483,9 +483,10 @@ export function AllCompensationPage() {
          correct at all places"). This compared the raw UTC date while every
          other report uses the business-day window, so a coupon near midnight
          landed in a different day here (Nov: one coupon, 40 SAR apart). */
-      const at = (r.date_created ?? '').slice(0, 19);
-      if (from && at < dayWindow.fromIso) return false;
-      if (to && at > dayWindow.toIso) return false;
+      // Compared as moments in time: the window carries the Riyadh offset.
+      const at = Date.parse(r.date_created ?? '');
+      if (from && !(at >= Date.parse(dayWindow.fromIso))) return false;
+      if (to && !(at <= Date.parse(dayWindow.toIso))) return false;
       if (agent && r.requested_by?.id !== agent) return false;
       if (status === APPROVED_ALL) {
         if (couponDecision(r.status) !== 'approved') return false;

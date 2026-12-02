@@ -111,7 +111,7 @@ describe('the compensation numbers match the Dashboard', () => {
   });
   it('dates use the same business-day window as the Dashboard', () => {
     expect(SRC).toContain("businessDayWindow(from || '0000-01-01', to || '9999-12-31')");
-    expect(SRC).toContain('if (from && at < dayWindow.fromIso) return false;');
+    expect(SRC).toContain('if (from && !(at >= Date.parse(dayWindow.fromIso))) return false;');
   });
   it('the Status filter offers "Approved (all)", the set the tile counts', () => {
     expect(SRC).toContain("if (couponDecision(r.status) !== 'approved') return false;");
