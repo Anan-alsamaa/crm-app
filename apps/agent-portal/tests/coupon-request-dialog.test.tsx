@@ -219,7 +219,15 @@ describe('CouponRequestDialog', () => {
 
     // dd/mm/yyyy is what the field takes now; the value it hands upstream is
     // still ISO, which is what the validation below reads.
-    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '31/12/2026' } });
+    // A year AFTER today, so it is always past the default end date. It was the
+    // fixed 31/12/2026, which stopped being "after the end" on 2 Dec 2026 - the
+    // default end (today + 30 days) moved into 2027 and the test went red.
+    const later = new Date(Date.now() + 365 * 86_400_000);
+    const dd = String(later.getDate()).padStart(2, '0');
+    const mm = String(later.getMonth() + 1).padStart(2, '0');
+    fireEvent.change(screen.getByLabelText(/^from$/i), {
+      target: { value: `${dd}/${mm}/${later.getFullYear()}` },
+    });
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /send for approval/i })).toBeDisabled(),
