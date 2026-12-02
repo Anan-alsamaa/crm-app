@@ -580,6 +580,8 @@ export const processors: Record<QueueName, Processor> = {
        */
       notify: async ({ recipientId, conversationId, title, body, kind }) => {
         const assigned = kind === 'assigned';
+        /* Every hand-over is its own notice (see `assigned` below). */
+        const timestamped = assigned || kind === 'moved_away';
         await deps.queues[QUEUES.notifications].add(
           'send',
           {
@@ -590,12 +592,16 @@ export const processors: Record<QueueName, Processor> = {
             link: `/inbox/${conversationId}`,
             payload: {
               conversationId,
-              reason: assigned ? 'assigned_to_you' : 'no_agent_available',
+              reason: assigned
+                ? 'assigned_to_you'
+                : kind === 'moved_away'
+                  ? 'moved_away'
+                  : 'no_agent_available',
             },
           },
           {
-            jobId: assigned
-              ? `route-assigned-${conversationId}-${recipientId}-${Date.now()}`
+            jobId: timestamped
+              ? `route-${kind}-${conversationId}-${recipientId}-${Date.now()}`
               : `route-noagent-${conversationId}-${recipientId}`,
           },
         );

@@ -335,13 +335,39 @@ class BullProducer implements SideEffectProducer {
      * an agent whose network flaps three times in a minute must produce one
      * pending reclaim per conversation, not three.
      */
+    /*
+     * A SIGN-OUT HANDOVER RUNS NOW (owner, 29 Nov 2026): the agent chose to
+     * hand their chats on, so there is nothing to wait for. Its own id, so a
+     * grace-period reclaim already waiting for the same chat cannot swallow it
+     * (that one then finds the chat moved and stands down).
+     */
+    const reclaimId =
+      job.stage === 'reclaim'
+        ? `route-reclaim-${job.conversationId}${job.immediate ? '-now' : ''}`
+        : null;
+    /*
+     * ...AND A FINISHED RECLAIM MUST NOT BLOCK THE NEXT ONE (29 Nov 2026).
+     * Completed jobs are kept (removeOnComplete: 1000), and BullMQ ignores an
+     * add() whose id exists - so a chat reclaimed once could not be reclaimed
+     * again until that record aged out, and the next sign-out would leave the
+     * chat with an agent who had gone. A WAITING one is kept on purpose: that
+     * is the "one pending reclaim per chat" a flapping network relies on.
+     */
+    if (reclaimId) {
+      try {
+        const existing = await this.routing.getJob(reclaimId);
+        if (existing) {
+          const state = await existing.getState();
+          if (state === 'completed' || state === 'failed') await existing.remove();
+        }
+      } catch {
+        /* Best effort: a lookup that fails must never stop the enqueue below. */
+      }
+    }
     const added = await this.routing.add(job.stage, job, {
       ...DEFAULT_JOB_OPTIONS,
-      ...(job.stage === 'reclaim' ? { delay: ROUTING_RECLAIM_WAIT_MS } : {}),
-      jobId:
-        job.stage === 'reclaim'
-          ? `route-reclaim-${job.conversationId}`
-          : `route-${job.stage}-${job.conversationId}-${Date.now()}`,
+      ...(job.stage === 'reclaim' && !job.immediate ? { delay: ROUTING_RECLAIM_WAIT_MS } : {}),
+      jobId: reclaimId ?? `route-${job.stage}-${job.conversationId}-${Date.now()}`,
     });
     return added.id ?? null;
   }

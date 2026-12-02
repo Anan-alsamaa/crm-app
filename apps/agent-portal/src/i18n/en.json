@@ -8,7 +8,13 @@
     "noPortalAccessHint": "Your account is signed in, but none of the screens here are open to it. If you run reports or manage the operation, use the admin portal instead.",
     "noPagePrivilege": "You do not have access to this page",
     "noPagePrivilegeHint": "Your role does not include this. An administrator can change that under Roles & privileges.",
-    "signedOutElsewhere": "You signed out in another tab."
+    "signedOutElsewhere": "You signed out in another tab.",
+    "handover": {
+      "title": "You have {{count}} open chat(s)",
+      "body": "They will be handed to an available agent now, so no customer waits for you. You will see where each one went when you sign back in.",
+      "confirm": "Hand them over and sign out",
+      "cancel": "Stay signed in"
+    }
   },
   "contacts": {
     "title": "Contacts",
