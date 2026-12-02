@@ -54,6 +54,13 @@ function render(
 }
 
 describe('the Directus task definition each deploy renders', () => {
+  /* 2 Dec 2026: an apostrophe in a comment ("PROD's") ended the shell's
+     single-quoted `node -e '...'` and every deploy failed with a SyntaxError.
+     Running the script directly (below) cannot see that - so check it. */
+  it('the script contains no single quote, which would end the shell string', () => {
+    expect(renderScript()).not.toContain("'");
+  });
+
   it('gives prod its own schema-cache, messenger and sync namespaces', () => {
     const env = render('directus', 'prod', [{ name: 'REDIS', value: 'redis://shared' }]);
     expect(env).toMatchObject({

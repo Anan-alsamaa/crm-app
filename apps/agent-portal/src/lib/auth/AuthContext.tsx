@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   useCallback,
   useMemo,
   type ReactNode,
@@ -20,6 +21,9 @@ import {
 } from '@yiji/shared-types';
 import { auth, directus } from '../directus.js';
 import { disconnectSocket, setSessionExpiredHandler } from '../socket.js';
+
+/** Tabs of the same browser tell each other about a sign-out. */
+const SIGN_OUT_CHANNEL = 'yiji-agent-sign-out';
 
 interface AuthState {
   user: AuthUser | null;
@@ -140,7 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadPrivileges],
   );
 
-  const logout = useCallback(async () => {
+  /** This tab only: socket, session, saved views. */
+  const signOutHere = useCallback(async () => {
     // Drop the realtime socket BEFORE revoking the token. The gateway only
     // checks the token on the initial handshake, so without this the socket
     // would survive logout — agent stays "online" from the widget's POV
@@ -162,6 +167,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setPrivileges(null);
   }, []);
+
+  /*
+   * SIGN OUT = EVERY TAB OF THIS PERSON IN THIS BROWSER (owner, 2 Dec 2026).
+   * Sessions are per tab, so signing out used to leave the other tabs signed
+   * in but cut off - they looked alive and queued replies. Now the other tabs
+   * are told, and each signs itself out properly and shows the login page.
+   * Only the SAME person's tabs: another account in another tab is left alone.
+   */
+  const userIdRef = useRef<string | null>(null);
+  userIdRef.current = user?.id ?? null;
+  const logout = useCallback(async () => {
+    const who = userIdRef.current;
+    await signOutHere();
+    try {
+      const bc = new BroadcastChannel(SIGN_OUT_CHANNEL);
+      bc.postMessage({ type: 'signed-out', userId: who });
+      bc.close();
+    } catch {
+      /* no BroadcastChannel: only this tab signs out, as before */
+    }
+  }, [signOutHere]);
+  useEffect(() => {
+    let bc: BroadcastChannel;
+    try {
+      bc = new BroadcastChannel(SIGN_OUT_CHANNEL);
+    } catch {
+      return;
+    }
+    bc.onmessage = (e: MessageEvent<{ type?: string; userId?: string | null }>) => {
+      const mine = userIdRef.current;
+      if (e.data?.type !== 'signed-out' || !mine || e.data.userId !== mine) return;
+      toast(t('auth.signedOutElsewhere', { defaultValue: 'You signed out in another tab.' }));
+      void signOutHere();
+    };
+    return () => bc.close();
+  }, [signOutHere, t]);
 
   // Password reset is deliberately session-less: it runs on the same shared
   // Directus client but never touches `user` — you are still signed out until

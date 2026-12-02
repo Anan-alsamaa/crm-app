@@ -194,3 +194,28 @@ describe('the row-level permission', () => {
     );
   });
 });
+
+/*
+ * Owner, 2 Dec 2026: supervisors could not find open chats of others (eight
+ * left open since 27 Nov), so they could not check or close them. A SEARCH by
+ * a role holding search_all_chats reaches every chat; the list without a
+ * search keeps its normal scope.
+ */
+describe('a supervisor searching finds every chat', () => {
+  const INBOX = readFileSync(resolve(__dirname, '../src/pages/Inbox.tsx'), 'utf8');
+
+  it('drops the "mine" scope only while searching, and only with the privilege', () => {
+    expect(INBOX).toContain(
+      "const searchesAll = can('search_all_chats') && !!(filters.search ?? '').trim();",
+    );
+    expect(INBOX).toContain('...(searchesAll ? { assignment: undefined } : {}),');
+  });
+
+  it('without the "mine" scope the query no longer limits chats to their owner', () => {
+    const scoped = buildFilter({ assignment: 'mine', currentUserId: 'me', search: '0507918451' });
+    const all = buildFilter({ assignment: undefined, currentUserId: 'me', search: '0507918451' });
+    expect(JSON.stringify(scoped)).toContain('"assigned_agent":{"_eq":"me"}');
+    expect(JSON.stringify(all)).not.toContain('"assigned_agent":{"_eq":"me"}');
+    expect(JSON.stringify(all)).toContain('0507918451');
+  });
+});

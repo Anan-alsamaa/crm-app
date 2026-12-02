@@ -786,10 +786,10 @@ jobs:
                * EVERY ENVIRONMENT OWNS ITS DIRECTUS NAMESPACES (29 Nov 2026).
                * Prod ran on the Directus DEFAULT schema-cache / messenger /
                * sync names on a Redis shared with staging, so anything that
-               * wrote to the defaults wrote into PROD's schema: on 29 Nov prod
-               * read conversations with staging's ai_* columns ("column
+               * wrote to the defaults wrote into the PROD schema: on 29 Nov prod
+               * read conversations with the staging ai_* columns ("column
                * conversations.ai_draft does not exist"), every chat read
-               * failed, and agents' replies were not sent until the system
+               * failed, and agent replies were not sent until the system
                * cache was cleared. Derived from the environment, so staging
                * keeps exactly the names it already had (set by hand on 2 Nov)
                * and prod can no longer share a key with anything.

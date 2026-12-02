@@ -374,7 +374,8 @@
     "replacedBy": "استُبدل بـ {{code}}",
     "editNotApplied": "لم يُطبَّق تعديل {{code}}",
     "replaces": "بديل عن {{code}}",
-    "issuingSide": "جهة الإصدار"
+    "issuingSide": "جهة الإصدار",
+    "approvedAll": "معتمد (الكل)"
   },
   "complaintDash": {
     "tableTotal": "الإجمالي",
@@ -1482,7 +1483,8 @@
       "approveCompensationCases": "حالات تعويض ييجي V2: اعتماد الحالة أو رفضها، وتأكيد الصور وفحص الكاميرا (وليس حالة سجّلها الشخص نفسه)",
       "logCompensationCases": "حالات تعويض ييجي V2: تسجيل شكوى V2 من تذكرة",
       "sendBranchMessages": "مراسلة فرع (تُطبع على SaraPOS بدون تذكرة)",
-      "viewBranchNotifyReport": "عرض تقرير إشعارات الفروع (مؤشرات الموظفين)"
+      "viewBranchNotifyReport": "عرض تقرير إشعارات الفروع (مؤشرات الموظفين)",
+      "searchAllChats": "البحث عن أي محادثة وفتحها، بما فيها المحادثات المفتوحة لدى الآخرين"
     },
     "pending": "قيد التطبيق…",
     "privCount": "{{n}} صلاحية",
