@@ -101,6 +101,7 @@ import {
   exportCsv,
   filterTickets,
   isCompensated,
+  COMPENSATION_FILTER_VALUES,
   isEmptyFilter,
   moveColumn,
   reconcileColumnOrder,
@@ -1103,7 +1104,8 @@ function ComplaintsReport({
       agent: distinctValues(joined, 'agent'),
       serviceType: distinctValues(joined, 'serviceType'),
       complaintSource: distinctValues(joined, 'complaintSource'),
-      compensation: distinctValues(joined, 'compensation'),
+      // Two answers only, whatever spellings the data holds (owner, 2 Dec 2026).
+      compensation: [...COMPENSATION_FILTER_VALUES],
     }),
     [joined],
   );

@@ -647,7 +647,7 @@ export function isCompensated(
   row: Pick<ComplaintReportRow, 'compensation' | 'couponCode' | 'couponValue' | 'couponPercent'>,
 ): boolean {
   const stated = (row.compensation ?? '').trim().toLowerCase();
-  if (stated === 'compensated') return true;
+  if (stated === 'compensated' || stated === 'was compensated') return true;
   if (stated !== '') return false;
   return !!row.couponCode.trim() || (row.couponValue ?? 0) > 0 || (row.couponPercent ?? 0) > 0;
 }

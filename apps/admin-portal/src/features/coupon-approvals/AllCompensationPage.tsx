@@ -33,7 +33,7 @@ import {
   type OrderBreakdown,
 } from '@yiji/shared-types';
 import { directus } from '../../lib/directus.js';
-import { displayContactName, normalizePhone } from '@yiji/shared-types';
+import { displayContactName, findIssuingSide, normalizePhone } from '@yiji/shared-types';
 import { businessDayWindow } from '../../lib/date-range.js';
 import { usePinnedWidth } from '../../lib/pinned-width.js';
 import { ColumnScroller } from '../../components/ColumnScroller.js';
@@ -343,6 +343,11 @@ interface Column {
   get: (r: Row) => string;
 }
 
+/** One word per issuing side (owner, 2 Dec 2026): an old spelling such as
+ *  "Operation" is shown, and filtered, as the list's "Operations". */
+const sideOf = (v: string | null | undefined): string =>
+  findIssuingSide(v)?.value ?? (v ?? '').trim();
+
 /** Status filter value: every approved decision (approved, edited, assigned). */
 const APPROVED_ALL = 'decision:approved';
 
@@ -462,7 +467,7 @@ export function AllCompensationPage() {
      real set and picking one shows exactly its coupons. */
   const issuingSides = useMemo(
     () =>
-      [...new Set(list.map((r) => (r.issuing_side ?? '').trim()).filter(Boolean))].sort((a, b) =>
+      [...new Set(list.map((r) => sideOf(r.issuing_side)).filter(Boolean))].sort((a, b) =>
         a.localeCompare(b),
       ),
     [list],
@@ -492,7 +497,7 @@ export function AllCompensationPage() {
         if (couponDecision(r.status) !== 'approved') return false;
       } else if (status && (r.status ?? 'pending') !== status) return false;
       if (raisedFrom && (r.raised_from ?? '') !== raisedFrom) return false;
-      if (issuingSide && (r.issuing_side ?? '').trim() !== issuingSide) return false;
+      if (issuingSide && sideOf(r.issuing_side) !== issuingSide) return false;
       if (q) {
         const hay = [
           r.coupon_code,

@@ -11,6 +11,8 @@
  * returns everything. Nothing here mutates the input.
  */
 
+import { isCompensated } from './complaints.js';
+
 /** The fields the filter reads. Structural, so both row shapes satisfy it. */
 export interface FilterableTicketRow {
   date: string;
@@ -27,6 +29,10 @@ export interface FilterableTicketRow {
   serviceType: string;
   complaintSource: string;
   compensation: string;
+  /** The coupon, on the report row: evidence of compensation (see isCompensated). */
+  couponCode?: string;
+  couponValue?: number | null;
+  couponPercent?: number | null;
   /** Present on the report row; absent on the agent's. */
   storeCode?: string;
   yijiRestaurantId?: string;
@@ -54,6 +60,11 @@ export interface TicketFilterCriteria {
   to?: string;
 }
 
+/** The two answers the Compensation filter offers; "Any" is no filter. */
+export const COMPENSATION_FILTER_VALUES = ['Compensated', 'Not Compensated'] as const;
+
+const vocab = (s: string): string => s.toLowerCase().replace(/[^a-z]+/g, '');
+
 const digits = (s: string): string => s.replace(/\D+/g, '');
 
 const eq = (value: string, want: string | undefined): boolean =>
@@ -71,7 +82,19 @@ export function matchesTicketFilter(
   if (!eq(row.city, criteria.city)) return false;
   if (!eq(row.serviceType, criteria.serviceType)) return false;
   if (!eq(row.complaintSource, criteria.source)) return false;
-  if (!eq(row.compensation, criteria.compensation)) return false;
+  /* Compensated or not, by the SAME rule as the report's column and its count
+     (owner, 2 Dec 2026: just "compensated or not compensated or any"). It
+     matched the raw stored word, so old spellings each became an option. */
+  if (criteria.compensation) {
+    const want = vocab(criteria.compensation) === 'compensated';
+    const got = isCompensated({
+      compensation: row.compensation,
+      couponCode: row.couponCode ?? '',
+      couponValue: row.couponValue ?? null,
+      couponPercent: row.couponPercent ?? null,
+    });
+    if (got !== want) return false;
+  }
 
   // String comparison is correct here and cheaper than parsing: `date` is
   // already the row's LOCAL calendar day in YYYY-MM-DD, and the bounds are the
