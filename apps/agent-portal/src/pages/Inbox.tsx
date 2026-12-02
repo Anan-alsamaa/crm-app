@@ -280,8 +280,13 @@ export function Inbox() {
     staleTime: 30_000,
     queryFn: () => conversationIdsForOrder(orderTerm),
   });
+  /* A SEARCH REACHES EVERY CHAT for roles with search_all_chats (owner, 2 Dec
+     2026: supervisors must find, check and close open chats that are not
+     theirs). The list without a search keeps its normal scope. */
+  const searchesAll = can('search_all_chats') && !!(filters.search ?? '').trim();
   const listFilters: InboxFilters = {
     ...filters,
+    ...(searchesAll ? { assignment: undefined } : {}),
     vendor: vendorFilter,
     orderConversationIds: orderMatches.data ?? [],
     currentUserId: user?.id,
