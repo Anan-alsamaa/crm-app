@@ -1136,20 +1136,37 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
     // That's intentional — a logout is "this agent is leaving" rather
     // than "this tab is leaving" — but if you ever want per-device
     // logout you'd narrow this loop to `[socket.id]`.
-    const sidsForUser = agentPresence.socketsForUser(userId);
+    /*
+     * SIGN-OUT CLOSES THIS TAB ONLY (owner, 29 Nov 2026: Nada's messages "not
+     * getting sent", then sent twice later).
+     *
+     * This closed EVERY socket of the user, on the old idea that a sign-out is
+     * "this agent is leaving". Sessions are per TAB now (sessionStorage), so
+     * the other tabs were still signed in - but their sockets had been closed
+     * by the SERVER, and Socket.IO does not reconnect after a server-side
+     * disconnect. Those tabs looked alive, queued every reply they were given,
+     * and flushed them (twice, after a re-send) whenever they reconnected.
+     *
+     * Now only the socket that signed out goes. The agent is offline - reclaim,
+     * Busy ended, presence broadcast - only when that was their LAST socket,
+     * which `remove` reports.
+     */
+    const sidsForUser = [socket.id];
     logger.info(
-      { userId, sockets: sidsForUser.length },
-      'agent:logout — closing all sockets for user',
+      { userId, sockets: agentPresence.socketsForUser(userId).length },
+      'agent:logout - closing the signing-out tab',
     );
-    /* Signing out ends a Busy stretch: busy means "here, but on other work",
-       and the report's duration must stop when the person leaves. */
-    void Promise.resolve()
-      .then(() => directus.endBusy(userId))
-      .catch(() => undefined);
     let presenceWasDropped = false;
     for (const sid of sidsForUser) {
       if (agentPresence.remove(sid, true, () => undefined)) presenceWasDropped = true;
       io.sockets.sockets.get(sid)?.disconnect(true);
+    }
+    /* Signing out ends a Busy stretch - when the person has actually left,
+       i.e. this was their last tab. */
+    if (presenceWasDropped) {
+      void Promise.resolve()
+        .then(() => directus.endBusy(userId))
+        .catch(() => undefined);
     }
     if (presenceWasDropped) {
       /*

@@ -1400,6 +1400,30 @@ describe('socket-gateway connection handler (mocked Directus)', () => {
       expect(store.order).toEqual(['offline', 'count']);
       expect(store.members.has('agent-logout-1')).toBe(false);
     });
+
+    /*
+     * REPORTED 29 Nov 2026 (Nada): replies "not getting sent", then sent twice
+     * later. Signing out in ONE tab closed EVERY tab's socket from the server,
+     * and Socket.IO never reconnects after a server-side disconnect - so the
+     * other tabs, still signed in, silently queued every reply.
+     */
+    it("signing out in one tab leaves the agent's other tabs connected and online", async () => {
+      const store = fakePresenceStore();
+      harness = await startGateway(makeStubs(), { presenceStore: store });
+      mockedValidateAgentToken.mockResolvedValue({ id: 'agent-two-tabs', role: 'WeCare Agent' });
+      const tabA = await connect(harness.port, { kind: 'agent', token: 'good' });
+      const tabB = await connect(harness.port, { kind: 'agent', token: 'good' });
+      sockets.push(tabA, tabB);
+      await store.online('agent-two-tabs');
+      const aClosed = new Promise<void>((r) => tabA.once('disconnect', () => r()));
+      tabA.emit(SOCKET_EVENTS.agentLogout);
+      await aClosed;
+      // Give the server a moment: had it closed tab B as well, it would show by now.
+      await new Promise((r) => setTimeout(r, 150));
+      expect(tabB.connected).toBe(true);
+      // Still signed in elsewhere: not removed from the shared registry.
+      expect(store.members.has('agent-two-tabs')).toBe(true);
+    });
   });
 
   it('exposes namespaced rooms used by the handlers', () => {
