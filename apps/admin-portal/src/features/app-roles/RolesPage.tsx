@@ -424,6 +424,9 @@ export function RolesPage() {
     view_chat_status_report: t('roles.p.viewChatStatusReport', {
       defaultValue: 'View the Chat status report',
     }),
+    search_all_chats: t('roles.p.searchAllChats', {
+      defaultValue: 'Search and open any chat, including open chats of others',
+    }),
     view_busy_report: t('roles.p.viewBusyReport', { defaultValue: 'View the Busy time report' }),
     view_branch_notifications_report: t('roles.p.viewBranchNotifyReport', {
       defaultValue: 'View the Branch notifications report (Agent KPI)',

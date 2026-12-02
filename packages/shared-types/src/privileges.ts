@@ -115,6 +115,8 @@ export const OWNER_PRIVILEGES = [
   'receive_chats',
   'can_be_assigned',
   'mark_busy',
+  /** Find and open ANY chat by search, open ones included (owner, 2 Dec 2026). */
+  'search_all_chats',
   'no_agents_alert',
   // ── customers ───────────────────────────────────────────────────────────
   'view_contacts',
@@ -301,6 +303,9 @@ export const OWNER_PRIVILEGE_DEFAULTS: Record<
   /* The Busy button and its time records (owner, 2026-10-13): the three
      WeCare roles only, off for every other role. */
   mark_busy: nameIn('wecare agent', 'wecare supervisor', 'wecare admin'),
+  /* Owner, 2 Dec 2026: supervisors must find, check and close any open chat;
+     the inbox list itself stays theirs. */
+  search_all_chats: nameIn('administrator', 'wecare supervisor', 'wecare admin'),
   // The workers' SUPERVISOR_ROLES.
   no_agents_alert: nameIn('wecare supervisor', 'wecare admin', 'administrator'),
   view_contacts: holds('use_chat'),
@@ -438,6 +443,7 @@ export const PRIVILEGE_GROUP: Record<Privilege, PrivilegeGroup> = {
   receive_chats: 'chat',
   can_be_assigned: 'chat',
   mark_busy: 'chat',
+  search_all_chats: 'chat',
   no_agents_alert: 'chat',
   view_contacts: 'customers',
   create_contacts: 'customers',
@@ -612,6 +618,7 @@ export const PRIVILEGE_PORTAL: Record<Privilege, PrivilegePortal> = {
   receive_chats: 'agent',
   can_be_assigned: 'agent',
   mark_busy: 'agent',
+  search_all_chats: 'agent',
   no_agents_alert: 'agent',
   view_contacts: 'agent',
   create_contacts: 'agent',

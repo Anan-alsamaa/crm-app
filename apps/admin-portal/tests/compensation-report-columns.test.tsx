@@ -90,3 +90,31 @@ describe('the issuing side filter', () => {
     expect(PAGE_SRC).toMatch(/raisedFrom \|\| issuingSide \|\|/);
   });
 });
+
+/* Owner, 2 Dec 2026: November showed 6302 SAR here and 5926 on the Dashboard,
+   and "Approved" meant 317 in the tile but 32 in the filter. */
+describe('the compensation numbers match the Dashboard', () => {
+  const SRC = readFileSync(
+    [
+      'src/features/coupon-approvals/AllCompensationPage.tsx',
+      'apps/admin-portal/src/features/coupon-approvals/AllCompensationPage.tsx',
+    ]
+      .map((r) => resolve(process.cwd(), r))
+      .find((f) => existsSync(f))!,
+    'utf8',
+  );
+  it('Value adds approved coupons only, never rejected or pending', () => {
+    const totals = SRC.slice(SRC.indexOf('const totals = useMemo'));
+    expect(totals.indexOf("if (decision !== 'approved') continue;")).toBeLessThan(
+      totals.indexOf('sar += v'),
+    );
+  });
+  it('dates use the same business-day window as the Dashboard', () => {
+    expect(SRC).toContain("businessDayWindow(from || '0000-01-01', to || '9999-12-31')");
+    expect(SRC).toContain('if (from && at < dayWindow.fromIso) return false;');
+  });
+  it('the Status filter offers "Approved (all)", the set the tile counts', () => {
+    expect(SRC).toContain("if (couponDecision(r.status) !== 'approved') return false;");
+    expect(SRC).toMatch(/value: APPROVED_ALL/);
+  });
+});

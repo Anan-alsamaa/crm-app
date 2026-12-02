@@ -374,7 +374,8 @@
     "replacedBy": "استُبدل بـ {{code}}",
     "editNotApplied": "لم يُطبَّق تعديل {{code}}",
     "replaces": "بديل عن {{code}}",
-    "issuingSide": "جهة الإصدار"
+    "issuingSide": "جهة الإصدار",
+    "approvedAll": "معتمد (الكل)"
   },
   "complaintDash": {
     "tableTotal": "الإجمالي",
@@ -1480,7 +1481,8 @@
       "manageMarketing": "إعداد كوبونات التسويق والإرسال الجماعي والحملات والنقاط",
       "approveMarketing": "اعتماد أعمال التسويق قبل وصولها إلى العملاء",
       "sendBranchMessages": "مراسلة فرع (تُطبع على SaraPOS بدون تذكرة)",
-      "viewBranchNotifyReport": "عرض تقرير إشعارات الفروع (مؤشرات الموظفين)"
+      "viewBranchNotifyReport": "عرض تقرير إشعارات الفروع (مؤشرات الموظفين)",
+      "searchAllChats": "البحث عن أي محادثة وفتحها، بما فيها المحادثات المفتوحة لدى الآخرين"
     },
     "pending": "قيد التطبيق…",
     "privCount": "{{n}} صلاحية",
