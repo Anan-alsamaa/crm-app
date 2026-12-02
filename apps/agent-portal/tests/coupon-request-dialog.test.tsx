@@ -701,8 +701,9 @@ describe('CouponRequestDialog - editing an approved coupon', () => {
     );
     /* WAIT for it: the form re-validates after the keystrokes, and under CI's
        parallel load that settles a moment later (red on 2026-11-12, green
-       locally) - an immediate check races the render. */
-    await waitFor(() => expect(save).toBeEnabled());
+       locally) - an immediate check races the render. 2 Dec 2026: the default
+       1 s wait was itself too short under staging's gate; 5 s. */
+    await waitFor(() => expect(save).toBeEnabled(), { timeout: 5000 });
     await userEvent.click(save);
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ coupon_value: 25 }), {
       changeReason: 'Wrong amount',
