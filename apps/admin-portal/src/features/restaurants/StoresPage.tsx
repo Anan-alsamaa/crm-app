@@ -194,8 +194,11 @@ export function StoresPage() {
     try {
       await deleteStore.mutateAsync(confirmDelete.id);
       toast.success(t('stores.deleted', { defaultValue: 'Store deleted.' }));
-    } catch {
-      toast.error(t('stores.deleteError', { defaultValue: 'Could not delete the store.' }));
+    } catch (err) {
+      /* The server says WHY (owner, 29 Nov 2026: a brand or branch still in
+         use is never deleted - "set its status to closed instead"). */
+      const why = (err as { errors?: Array<{ message?: string }> } | null)?.errors?.[0]?.message;
+      toast.error(why || t('stores.deleteError', { defaultValue: 'Could not delete the store.' }));
     } finally {
       setConfirmDelete(null);
     }
