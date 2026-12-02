@@ -1636,6 +1636,56 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     return keys;
   });
 
+  /* ONE WORD PER MEANING (owner, 2 Dec 2026: "we have one source of truth and
+     not 2 terms for the same value"). The words live in option_lists; prod held
+     "Operation" beside "Operations", "MKT-Activity" beside "Marketing", and
+     "Was compensated" (plus agents' NAMES) beside "Compensated", so each filter
+     offered both and picking the rare one showed nothing. A known old spelling
+     is stored as the list's word; anything not on the list is refused. */
+  const VOCAB_ALIASES = {
+    operation: 'operations',
+    mktactivity: 'marketing',
+    callcentre: 'customercare',
+    callcenter: 'customercare',
+    wascompensated: 'compensated',
+    wasnotcompensated: 'notcompensated',
+  };
+  const vocabKey = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const VOCAB_FIELDS = {
+    coupon_approvals: [['issuing_side', 'issuing_side', 'Issuing side']],
+    compensation_rules: [['issuing_side', 'issuing_side', 'Issuing side']],
+    tickets: [['compensation', 'compensation', 'Compensation']],
+  };
+  async function canonicalVocab(collection, payload) {
+    if (!payload || typeof payload !== 'object') return payload;
+    for (const [field, list, label] of VOCAB_FIELDS[collection] ?? []) {
+      if (!(field in payload)) continue;
+      const raw = payload[field];
+      if (raw === null || String(raw).trim() === '') {
+        payload[field] = null;
+        continue;
+      }
+      const words = await database('option_lists')
+        .where({ list, active: true })
+        .select('value')
+        .catch(() => []);
+      if (!words.length) continue; // list unreadable: never block a save on it
+      const key = VOCAB_ALIASES[vocabKey(raw)] ?? vocabKey(raw);
+      const hit = words.find((w) => vocabKey(w.value) === key);
+      if (!hit) {
+        throw new ValidationError(
+          `${label} "${String(raw).trim()}" is not on the ${label} list. Choose one of: ${words.map((w) => w.value).join(', ')}.`,
+        );
+      }
+      payload[field] = hit.value;
+    }
+    return payload;
+  }
+  for (const collection of Object.keys(VOCAB_FIELDS)) {
+    filter(`${collection}.items.create`, (payload) => canonicalVocab(collection, payload));
+    filter(`${collection}.items.update`, (payload) => canonicalVocab(collection, payload));
+  }
+
   action('app_roles.items.create', async (meta) => {
     try {
       await materialize(meta.key);

@@ -76,15 +76,16 @@ describe('the issuing side filter', () => {
       .find((f) => existsSync(f))!,
     'utf8',
   );
-  it('offers every issuing side the coupons actually carry', () => {
-    expect(PAGE_SRC).toMatch(
-      /new Set\(list\.map\(\(r\) => \(r\.issuing_side \?\? ''\)\.trim\(\)\)/,
-    );
+  /* One word per side (owner, 2 Dec 2026): "Operation" and "Operations" were
+     two options and picking the rare one showed 0. */
+  it('offers every issuing side the coupons carry, one word per side', () => {
+    expect(PAGE_SRC).toMatch(/new Set\(list\.map\(\(r\) => sideOf\(r\.issuing_side\)\)/);
+    expect(PAGE_SRC).toContain('findIssuingSide(v)?.value');
     expect(PAGE_SRC).toMatch(/key: 'issuingSide'/);
   });
   it('keeps only the chosen side, and clears with the other filters', () => {
     expect(PAGE_SRC).toContain(
-      "if (issuingSide && (r.issuing_side ?? '').trim() !== issuingSide) return false;",
+      'if (issuingSide && sideOf(r.issuing_side) !== issuingSide) return false;',
     );
     expect(PAGE_SRC).toContain("setIssuingSide('');");
     expect(PAGE_SRC).toMatch(/raisedFrom \|\| issuingSide \|\|/);

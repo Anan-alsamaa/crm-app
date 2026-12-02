@@ -80,6 +80,7 @@ export {
 } from './agent-performance-view.js';
 
 export {
+  COMPENSATION_FILTER_VALUES,
   distinctValues,
   filterTickets,
   isEmptyFilter,
