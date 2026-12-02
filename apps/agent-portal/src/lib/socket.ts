@@ -162,14 +162,18 @@ export async function uploadAttachment(file: File): Promise<UploadedAttachment> 
   });
 }
 
-export function disconnectSocket(): void {
+/**
+ * `handover` = the agent chose "Hand them over and sign out": the gateway moves
+ * their open chats at once instead of after the 90 s grace (owner, 29 Nov 2026).
+ */
+export function disconnectSocket(opts: { handover?: boolean } = {}): void {
   const s = globalThis.__yijiAgentSocket;
   // Drop the global reference first so any subsequent getSocket() call
   // mints a fresh connection rather than handing back this stale one.
   globalThis.__yijiAgentSocket = undefined;
   if (!s) return;
   try {
-    if (s.connected) s.emit(SOCKET_EVENTS.agentLogout);
+    if (s.connected) s.emit(SOCKET_EVENTS.agentLogout, { handover: opts.handover === true });
   } catch {
     // Best-effort — if emit throws (socket already half-torn) the fallback
     // below still runs.

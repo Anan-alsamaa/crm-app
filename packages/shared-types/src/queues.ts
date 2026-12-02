@@ -111,6 +111,13 @@ export const RoutingJob = z.object({
    * stands down rather than overwriting that decision.
    */
   previousAgentId: z.string().optional(),
+  /**
+   * `reclaim` only: hand the chats over NOW instead of after the grace period
+   * (owner, 29 Nov 2026). Set when an agent signs out and chooses "Hand them
+   * over and sign out" - there is nobody to wait for. The job still re-checks
+   * ownership and presence when it runs. Absent = the 90 s grace period.
+   */
+  immediate: z.boolean().optional(),
   attemptedAgentIds: z.array(z.string()).default([]),
   /**
    * Message count at the moment the timer was scheduled. A later stage compares

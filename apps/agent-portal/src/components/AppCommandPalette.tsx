@@ -34,7 +34,7 @@ interface AppCommandPaletteProps {
 export function AppCommandPalette({ open: openProp, onOpenChange }: AppCommandPaletteProps = {}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { signOut } = useAuth();
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
   const setOpen = onOpenChange ?? setOpenState;
@@ -153,13 +153,13 @@ export function AppCommandPalette({ open: openProp, onOpenChange }: AppCommandPa
           icon: <SignOutIcon size={14} />,
           shortcut: 'Esc',
           keywords: ['logout', 'leave'],
-          onSelect: () => void logout(),
+          onSelect: () => signOut(),
         },
       ],
     });
 
     return out;
-  }, [conversations.data, tickets.data, i18n, navigate, t, logout]);
+  }, [conversations.data, tickets.data, i18n, navigate, t, signOut]);
 
   return <CommandPalette open={open} onClose={() => setOpen(false)} groups={groups} />;
 }

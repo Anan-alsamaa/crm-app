@@ -81,8 +81,9 @@ export interface RoutingDeps {
     recordOutcome(row: {
       conversationId: string;
       agentId: string;
-      outcome: 'answered' | 'missed';
-      stage: RoutingJob['stage'];
+      /** `handed_over` = the agent chose to hand it on when signing out: not a miss. */
+      outcome: 'answered' | 'missed' | 'handed_over';
+      stage: RoutingJob['stage'] | 'handover';
       secondsHeld: number;
     }): Promise<void>;
     /**
@@ -94,6 +95,8 @@ export interface RoutingDeps {
      * just cannot raise the alarm.
      */
     supervisorIds?(): Promise<string[]>;
+    /** The agent's display name; optional so an older wiring still routes. */
+    agentName?(id: string): Promise<string | null>;
   };
   /**
    * Raise a supervisor alert. Optional and deliberately best-effort: failing to
@@ -118,7 +121,7 @@ export interface RoutingDeps {
      * agent on the same chat — a chat passed back to somebody an hour later
      * would arrive in the same silence this whole change exists to end.
      */
-    kind: 'assigned' | 'no_agent';
+    kind: 'assigned' | 'no_agent' | 'moved_away';
   }): Promise<void>;
   /** Enqueue the next stage after `delayMs`. */
   schedule(job: RoutingJob, delayMs: number): Promise<void>;
@@ -353,6 +356,39 @@ async function assignAndNotify(
   }
 }
 
+/**
+ * THE AGENT WHO WENT IS TOLD WHERE THEIR CHAT WENT (owner, 29 Nov 2026).
+ * 2 Dec: Sultan went offline at 14:51 and his chat moved to Nada 90 s later -
+ * correct, but nobody told him. The notice waits in his bell for his return.
+ */
+async function tellPreviousOwner(
+  deps: RoutingDeps,
+  conversationId: string,
+  previous: string,
+  /** Null = nobody was free: it went to the unassigned queue. */
+  to: string | null,
+  chosen: boolean,
+): Promise<void> {
+  const { notify, log } = deps;
+  if (!notify) return;
+  const name = to
+    ? ((await deps.directus.agentName?.(to).catch(() => null)) ?? 'another agent')
+    : 'the unassigned queue, for the next free agent';
+  try {
+    await notify({
+      recipientId: previous,
+      conversationId,
+      title: chosen ? 'Your chat was handed over' : 'Your chat was moved while you were away',
+      body: chosen
+        ? `You signed out, so this chat went to ${name}.`
+        : `You were offline for 90 seconds, so this chat went to ${name}.`,
+      kind: 'moved_away',
+    });
+  } catch {
+    log('routing: could not tell the previous owner', { id: conversationId, agent: previous });
+  }
+}
+
 export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise<void> {
   const { redis, directus, schedule, log } = deps;
   const convo = await directus.getConversation(job.conversationId);
@@ -446,10 +482,11 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
       await directus.recordOutcome({
         conversationId: convo.id,
         agentId: previous,
-        outcome: 'missed',
-        stage: 'reclaim',
-        secondsHeld: Math.round(ROUTING_RECLAIM_WAIT_MS / 1000),
+        outcome: job.immediate ? 'handed_over' : 'missed',
+        stage: job.immediate ? 'handover' : 'reclaim',
+        secondsHeld: job.immediate ? 0 : Math.round(ROUTING_RECLAIM_WAIT_MS / 1000),
       });
+      await tellPreviousOwner(deps, convo.id, previous, null, job.immediate === true);
       log('routing: owner offline and nobody to take it — released to the pool', {
         id: convo.id,
         previous,
@@ -463,19 +500,28 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
       deps,
       convo.id,
       agent,
-      'A chat was moved to you because the agent handling it went offline.',
+      job.immediate
+        ? 'A chat was handed to you because the agent handling it signed out.'
+        : 'A chat was moved to you because the agent handling it went offline.',
     );
     /* Measured, per the owner's request: every handover leaves a row saying
        whose chat moved, to whom, and why. `routing_events` is what the reports
-       already read. */
+       already read. A hand-over the agent CHOSE on sign-out is not a miss and
+       never counts as one. */
     await directus.recordOutcome({
       conversationId: convo.id,
       agentId: previous,
-      outcome: 'missed',
-      stage: 'reclaim',
-      secondsHeld: Math.round(ROUTING_RECLAIM_WAIT_MS / 1000),
+      outcome: job.immediate ? 'handed_over' : 'missed',
+      stage: job.immediate ? 'handover' : 'reclaim',
+      secondsHeld: job.immediate ? 0 : Math.round(ROUTING_RECLAIM_WAIT_MS / 1000),
     });
-    log('routing: reclaimed from an offline agent', { id: convo.id, from: previous, to: agent });
+    await tellPreviousOwner(deps, convo.id, previous, agent, job.immediate === true);
+    log('routing: reclaimed from an offline agent', {
+      id: convo.id,
+      from: previous,
+      to: agent,
+      immediate: job.immediate === true,
+    });
     return;
   }
 
