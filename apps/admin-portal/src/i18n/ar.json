@@ -373,7 +373,8 @@
     "columnCount": "{{n}} عمود",
     "replacedBy": "استُبدل بـ {{code}}",
     "editNotApplied": "لم يُطبَّق تعديل {{code}}",
-    "replaces": "بديل عن {{code}}"
+    "replaces": "بديل عن {{code}}",
+    "issuingSide": "جهة الإصدار"
   },
   "complaintDash": {
     "tableTotal": "الإجمالي",

@@ -407,6 +407,8 @@ export function AllCompensationPage() {
   const [status, setStatus] = useState('');
   /* Where it was raised (owner, 2026-11-09); '' = everywhere. */
   const [raisedFrom, setRaisedFrom] = useState('');
+  /* Who issued it - Operations, Pickappo, Shurouq... (owner, 2 Dec 2026); '' = everyone. */
+  const [issuingSide, setIssuingSide] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   // The right page size differs by task: 25 to read the queue, 500 to scan a
@@ -452,6 +454,15 @@ export function AllCompensationPage() {
     return [...m.entries()].map(([value, label]) => ({ value, label }));
   }, [list]);
 
+  /* Every issuing side the coupons actually carry, so the list is always the
+     real set and picking one shows exactly its coupons. */
+  const issuingSides = useMemo(
+    () =>
+      [...new Set(list.map((r) => (r.issuing_side ?? '').trim()).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [list],
+  );
   const statuses = useMemo(
     () => [...new Set(list.map((r) => r.status ?? 'pending'))].sort(),
     [list],
@@ -467,6 +478,7 @@ export function AllCompensationPage() {
       if (agent && r.requested_by?.id !== agent) return false;
       if (status && (r.status ?? 'pending') !== status) return false;
       if (raisedFrom && (r.raised_from ?? '') !== raisedFrom) return false;
+      if (issuingSide && (r.issuing_side ?? '').trim() !== issuingSide) return false;
       if (q) {
         const hay = [
           r.coupon_code,
@@ -489,7 +501,7 @@ export function AllCompensationPage() {
       }
       return true;
     });
-  }, [list, from, to, agent, status, raisedFrom, query, itemOf]);
+  }, [list, from, to, agent, status, raisedFrom, issuingSide, query, itemOf]);
 
   /**
    * This report's own headline numbers, over the FILTERED set — a summary that
@@ -816,10 +828,13 @@ export function AllCompensationPage() {
     setAgent('');
     setStatus('');
     setRaisedFrom('');
+    setIssuingSide('');
     setQuery('');
     setPage(1);
   };
-  const filtering = Boolean(from || to || agent || status || raisedFrom || query.trim());
+  const filtering = Boolean(
+    from || to || agent || status || raisedFrom || issuingSide || query.trim(),
+  );
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -955,6 +970,16 @@ export function AllCompensationPage() {
                   value: v,
                   label: couponRaisedFromLabel(v),
                 })),
+              },
+              {
+                key: 'issuingSide',
+                label: String(t('compensationAll.issuingSide', { defaultValue: 'Issuing side' })),
+                value: issuingSide,
+                onChange: (v) => {
+                  setIssuingSide(v);
+                  setPage(1);
+                },
+                options: issuingSides.map((v) => ({ value: v, label: v })),
               },
             ]}
             filtering={filtering}

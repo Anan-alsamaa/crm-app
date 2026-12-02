@@ -1535,7 +1535,8 @@
     "deleteFailed": "Could not delete that record.",
     "replacedBy": "Replaced by {{code}}",
     "editNotApplied": "Edit of {{code}} not applied",
-    "replaces": "replaces {{code}}"
+    "replaces": "replaces {{code}}",
+    "issuingSide": "Issuing side"
   },
   "auth": {
     "noPortalAccess": "This portal is not for your role",
