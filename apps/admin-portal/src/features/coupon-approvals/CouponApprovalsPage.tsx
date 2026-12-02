@@ -1979,9 +1979,10 @@ export function CouponApprovalsPage() {
          the wrong day at both edges. */
       if (from || to) {
         const w = businessDayWindow(from || '0000-01-01', to || '9999-12-31');
-        const at = r.date_created ?? '';
-        if (from && at < w.fromIso) return false;
-        if (to && at > w.toIso) return false;
+        // Moments in time: the window carries the Riyadh offset.
+        const at = Date.parse(r.date_created ?? '');
+        if (from && !(at >= Date.parse(w.fromIso))) return false;
+        if (to && !(at <= Date.parse(w.toIso))) return false;
       }
       if (!q) return true;
       /* BOTH HOMES OF THE ORDER AND THE PHONE. A late-order coupon has neither

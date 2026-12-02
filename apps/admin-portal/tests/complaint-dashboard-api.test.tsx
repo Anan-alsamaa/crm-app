@@ -319,10 +319,10 @@ describe('ticket dashboard — filters', () => {
       .map((c) => c[0] as { collection: string; opts: { filter?: Record<string, unknown> } })
       .find((q) => q.collection === 'tickets');
     const window = {
-      _gte: '2026-01-01T08:00:00',
+      _gte: '2026-01-01T08:00:00+03:00',
       // 04:00 the NEXT morning — a ticket raised at 01:00 on 01/08 belongs to
       // 31/07's night and must still be inside the range.
-      _lte: '2026-08-01T04:00:00',
+      _lte: '2026-08-01T04:00:00+03:00',
     };
     expect(ticketsQuery?.opts.filter).toEqual({
       _or: [

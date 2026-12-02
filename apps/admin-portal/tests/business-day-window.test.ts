@@ -18,31 +18,31 @@ describe('businessDayWindow', () => {
   /* THE OWNER'S EXAMPLE, verbatim. */
   it('turns a single day into 08:00 -> 04:00 the next morning', () => {
     expect(businessDayWindow('2026-09-30', '2026-09-30')).toEqual({
-      fromIso: '2026-09-30T08:00:00',
-      toIso: '2026-10-01T04:00:00',
+      fromIso: '2026-09-30T08:00:00+03:00',
+      toIso: '2026-10-01T04:00:00+03:00',
     });
   });
 
   it('spans a multi-day range from the first opening to the last close', () => {
     expect(businessDayWindow('2026-09-29', '2026-09-30')).toEqual({
-      fromIso: '2026-09-29T08:00:00',
-      toIso: '2026-10-01T04:00:00',
+      fromIso: '2026-09-29T08:00:00+03:00',
+      toIso: '2026-10-01T04:00:00+03:00',
     });
   });
 
   /* Month and year ends are where naive date arithmetic breaks: the close of
      30/09's night is 01/10, not 31/09. */
   it('rolls over a month end', () => {
-    expect(businessDayWindow('2026-09-30', '2026-09-30').toIso).toBe('2026-10-01T04:00:00');
+    expect(businessDayWindow('2026-09-30', '2026-09-30').toIso).toBe('2026-10-01T04:00:00+03:00');
   });
 
   it('rolls over a year end', () => {
-    expect(businessDayWindow('2026-12-31', '2026-12-31').toIso).toBe('2027-01-01T04:00:00');
+    expect(businessDayWindow('2026-12-31', '2026-12-31').toIso).toBe('2027-01-01T04:00:00+03:00');
   });
 
   /* A leap year is the other arithmetic trap. */
   it('rolls over 28 February in a leap year', () => {
-    expect(businessDayWindow('2028-02-28', '2028-02-28').toIso).toBe('2028-02-29T04:00:00');
+    expect(businessDayWindow('2028-02-28', '2028-02-28').toIso).toBe('2028-02-29T04:00:00+03:00');
   });
 
   /*
@@ -51,16 +51,26 @@ describe('businessDayWindow', () => {
   it('starts at 08:00, so the opening day early hours are EXCLUDED', () => {
     const { fromIso } = businessDayWindow('2026-09-30', '2026-09-30');
     // 07:59 belongs to the night before and must fall outside.
-    expect('2026-09-30T07:59:00' < fromIso).toBe(true);
-    expect('2026-09-30T08:00:00' < fromIso).toBe(false);
+    expect(Date.parse('2026-09-30T07:59:00+03:00') < Date.parse(fromIso)).toBe(true);
+    expect(Date.parse('2026-09-30T08:00:00+03:00') < Date.parse(fromIso)).toBe(false);
   });
 
   it('ends at 04:00 next morning, so the night tail is INCLUDED', () => {
     const { toIso } = businessDayWindow('2026-09-30', '2026-09-30');
     // 01:00 after midnight is still this business day.
-    expect('2026-10-01T01:00:00' <= toIso).toBe(true);
+    expect(Date.parse('2026-10-01T01:00:00+03:00') <= Date.parse(toIso)).toBe(true);
     // 08:00 opens the NEXT business day and must fall outside.
-    expect('2026-10-01T08:00:00' <= toIso).toBe(false);
+    expect(Date.parse('2026-10-01T08:00:00+03:00') <= Date.parse(toIso)).toBe(false);
+  });
+});
+
+/* 2 Dec 2026: without a zone Directus read 08:00 as UTC (11:00 Riyadh). The
+   window says Riyadh explicitly, so 08:00 Riyadh is 05:00 UTC. */
+describe('the window is Riyadh time', () => {
+  it('08:00 Riyadh is 05:00 UTC', () => {
+    const { fromIso, toIso } = businessDayWindow('2026-11-01', '2026-11-30');
+    expect(new Date(fromIso).toISOString()).toBe('2026-11-01T05:00:00.000Z');
+    expect(new Date(toIso).toISOString()).toBe('2026-12-01T01:00:00.000Z');
   });
 });
 
@@ -79,8 +89,8 @@ describe('todayBusinessDay', () => {
   it('feeds a valid window', () => {
     const { from, to } = todayBusinessDay();
     const w = businessDayWindow(from, to);
-    expect(w.fromIso.endsWith('T08:00:00')).toBe(true);
-    expect(w.toIso.endsWith('T04:00:00')).toBe(true);
-    expect(w.fromIso < w.toIso).toBe(true);
+    expect(w.fromIso.endsWith('T08:00:00+03:00')).toBe(true);
+    expect(w.toIso.endsWith('T04:00:00+03:00')).toBe(true);
+    expect(Date.parse(w.fromIso) < Date.parse(w.toIso)).toBe(true);
   });
 });
