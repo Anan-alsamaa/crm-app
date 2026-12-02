@@ -133,6 +133,12 @@ export const RoutingJob = z.object({
   previousAgentId: z.string().optional(),
   attemptedAgentIds: z.array(z.string()).default([]),
   /**
+   * escalate / broadcast: how many times this step was held because the agent
+   * holding the chat was TYPING a reply when the time ran out (owner, 2 Dec
+   * 2026). Bounded - see ROUTING_TYPING_MAX_HOLDS in the workers.
+   */
+  typingHolds: z.number().int().nonnegative().optional(),
+  /**
    * Message count at the moment the timer was scheduled. A later stage compares
    * against it: if an agent replied, the count moved and the escalation is
    * dropped. Comparing counts rather than timestamps avoids depending on clock

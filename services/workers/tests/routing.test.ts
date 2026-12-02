@@ -20,6 +20,11 @@ function fakeRedis(onlineIdleFirst: string[], keys: Set<string> = new Set()) {
     }),
     del: vi.fn().mockImplementation(async (k: string) => (keys.delete(k) ? 1 : 0)),
     exists: vi.fn().mockImplementation(async (k: string) => (keys.has(k) ? 1 : 0)),
+    // "Who is typing in this chat" - a key named `typing:<agent>` in the shared set.
+    get: vi.fn().mockImplementation(async (k: string) => {
+      const hit = [...keys].find((x) => x.startsWith(k + '=')) ?? null;
+      return hit ? hit.slice(k.length + 1) : null;
+    }),
     zremrangebyscore: vi.fn().mockResolvedValue(0),
     zrange: vi.fn().mockResolvedValue(onlineIdleFirst),
     // Presence for the "is this agent signed in?" check: a FRESH score (the
@@ -1099,5 +1104,48 @@ describe('escalating with too few agents', () => {
     await handleRouting(job({ attemptedAgentIds: ['a', 'b', 'c'] }), t.d);
     expect(logged.join(' ')).toMatch(/everyone available has been tried/);
     expect(logged.join(' ')).not.toMatch(/ROSTER TOO SMALL/);
+  });
+});
+
+/*
+ * OWNER, 2 Dec 2026: Sultan was offered chat 3edf38fd at 12:40:47; the 60 s ran
+ * out at 12:41:47 and routing moved it to Nada - his reply landed at 12:41:51.
+ * An agent typing in the chat holds it a little longer; bounded.
+ */
+describe('an agent typing a reply keeps the chat', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const typingBy = (agent: string) => new Set([`routing:typing:c1=${agent}`]);
+  const owned = { id: 'c1', assigned_agent: 'sultan', assigned_team: null, status: 'open' };
+
+  it('holds the step instead of moving the chat', async () => {
+    const t = deps({ online: ['sultan', 'nada'], convo: owned, keys: typingBy('sultan') });
+    await handleRouting(job({ stage: 'escalate', attemptedAgentIds: ['sultan'] }), t.d);
+    expect(t.assign).not.toHaveBeenCalled();
+    expect(t.recordOutcome).not.toHaveBeenCalled();
+    expect(t.schedule).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: 'escalate', typingHolds: 1 }),
+      15_000,
+    );
+  });
+
+  it('moves it as before when nobody is typing', async () => {
+    const t = deps({ online: ['sultan', 'nada'], convo: owned });
+    await handleRouting(job({ stage: 'escalate', attemptedAgentIds: ['sultan'] }), t.d);
+    expect(t.recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'missed' }));
+  });
+
+  it('someone ELSE typing does not hold it for the agent who is silent', async () => {
+    const t = deps({ online: ['sultan', 'nada'], convo: owned, keys: typingBy('nada') });
+    await handleRouting(job({ stage: 'escalate', attemptedAgentIds: ['sultan'] }), t.d);
+    expect(t.recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'missed' }));
+  });
+
+  it('never holds for ever: after 4 holds the chat moves', async () => {
+    const t = deps({ online: ['sultan', 'nada'], convo: owned, keys: typingBy('sultan') });
+    await handleRouting(
+      job({ stage: 'escalate', attemptedAgentIds: ['sultan'], typingHolds: 4 }),
+      t.d,
+    );
+    expect(t.recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'missed' }));
   });
 });
