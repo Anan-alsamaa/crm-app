@@ -577,6 +577,9 @@ export function findIssuingSide(word: string | null | undefined): IssuingSide | 
     callcenter: 'Customer Care',
     cc: 'Customer Care',
     customercare: 'Customer Care',
+    // Old spellings found on prod coupons (2 Dec 2026); same sides.
+    operation: 'Operations',
+    mktactivity: 'Marketing',
   };
   const target = (ALIASES[key] ?? word ?? '')
     .trim()
