@@ -84,8 +84,8 @@ describe('an agent reads their OWN tickets', () => {
     );
     await waitFor(() => expect(request).toHaveBeenCalled());
     const filter = JSON.stringify((await sentParams()).filter);
-    expect(filter).toContain('"date_created":{"_gte":"2026-10-14T08:00:00"}');
-    expect(filter).toContain('"date_created":{"_lte":"2026-10-16T04:00:00"}');
+    expect(filter).toContain('"date_created":{"_gte":"2026-10-14T08:00:00+03:00"}');
+    expect(filter).toContain('"date_created":{"_lte":"2026-10-16T04:00:00+03:00"}');
   });
 
   it('maps a ticket into the ops report row', async () => {
