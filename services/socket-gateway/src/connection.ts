@@ -177,6 +177,8 @@ export interface ConnectionDeps {
     onlineCount?(): Promise<number>;
     /** Present on any instance; optional like onlineCount. */
     isOnline?(userId: string): Promise<boolean>;
+    /** An agent is typing in a chat - routing holds it for them (owner, 2 Dec 2026). */
+    markTyping?(conversationId: string, agentId: string): Promise<void>;
   };
 }
 
@@ -1822,6 +1824,14 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
       if (!parsed.success) return;
       // IDOR guard: customers may only signal typing on their bound conversation.
       if (data.kind === 'customer' && parsed.data.conversationId !== data.conversationId) return;
+      /* AN AGENT TYPING HOLDS THE CHAT (owner, 2 Dec 2026: Sultan's reply landed 4 s
+         after routing moved the chat to Nada). Routing reads this before it
+         calls a chat unanswered. Best effort: a Redis hiccup changes nothing. */
+      if (data.kind === 'agent' && data.agentId && evt === SOCKET_EVENTS.typingStart) {
+        void deps.presenceStore
+          ?.markTyping?.(parsed.data.conversationId, data.agentId)
+          ?.catch(() => undefined);
+      }
       socket.to(rooms.conversation(parsed.data.conversationId)).emit(SOCKET_EVENTS.typingUpdate, {
         conversationId: parsed.data.conversationId,
         who: data.kind,

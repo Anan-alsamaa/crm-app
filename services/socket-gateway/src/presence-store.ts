@@ -26,7 +26,19 @@ const KEY = 'presence:agents';
  */
 export const PRESENCE_TTL_MS = 90_000;
 
+/** Who is typing a reply in a chat right now (owner, 2 Dec 2026 - see routing). */
+export const typingKey = (conversationId: string): string => `routing:typing:${conversationId}`;
+/**
+ * How long one typing signal counts: "typed in this chat in the last 30 s".
+ * The portal sends typing:start on the first key after every pause of 2 s or
+ * more, so each burst renews it; typing:stop does NOT clear it - a pause to
+ * think is still replying.
+ */
+export const TYPING_HOLD_MS = 30_000;
+
 export interface PresenceStore {
+  /** An agent is typing in a chat: routing must not move it from them. Optional for fakes. */
+  markTyping?(conversationId: string, agentId: string): Promise<void>;
   online(userId: string): Promise<void>;
   offline(userId: string): Promise<void>;
   /** Idlest first — the natural assignment order. Excludes stale entries. */
@@ -65,6 +77,9 @@ export function createPresenceStore(redis: Redis | Cluster): PresenceStore {
   }
 
   return {
+    async markTyping(conversationId, agentId) {
+      await redis.set(typingKey(conversationId), agentId, 'PX', TYPING_HOLD_MS);
+    },
     async online(userId) {
       await redis.zadd(KEY, now(), userId);
     },

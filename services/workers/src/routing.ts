@@ -55,6 +55,10 @@ const PRESENCE_TTL_MS = 90_000;
  * round per customer line (owner, 25 Nov 2026: a chat in progress must not
  * move to another agent).
  */
+/** One more look this long after a step, when its agent is typing a reply. */
+export const ROUTING_TYPING_HOLD_MS = 15_000;
+/** At most this many holds per step: one extra minute, never for ever. */
+export const ROUTING_TYPING_MAX_HOLDS = 4;
 const pooledKey = (conversationId: string) => `routing:pooled:${conversationId}`;
 
 export interface RoutingDeps {
@@ -648,6 +652,26 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
     }
     log('routing: agent replied, escalation cancelled', { id: convo.id });
     return;
+  }
+
+  /*
+   * STILL TYPING? WAIT (owner, 2 Dec 2026). The clock alone decided "no reply":
+   * Sultan was offered a chat at 12:40:47, the 60 s ran out at 12:41:47 and it
+   * moved to Nada - his reply landed at 12:41:51. The gateway marks an agent
+   * who is typing in a chat (typing:start, ~12 s); if that is the agent this
+   * step is holding for, give them a little longer instead of moving the chat.
+   * Bounded, so a forgotten half-typed box cannot hold a customer for ever.
+   */
+  if (offeredTo && (job.typingHolds ?? 0) < ROUTING_TYPING_MAX_HOLDS) {
+    // Any failure reads as "not typing": the ladder must never stall on Redis.
+    const typing = await Promise.resolve()
+      .then(() => redis.get(`routing:typing:${convo.id}`))
+      .catch(() => null);
+    if (typing === offeredTo) {
+      await schedule({ ...job, typingHolds: (job.typingHolds ?? 0) + 1 }, ROUTING_TYPING_HOLD_MS);
+      log('routing: agent is typing a reply, holding', { id: convo.id, agent: offeredTo });
+      return;
+    }
   }
 
   // Reaching here means the timer expired with no reply — a miss for whoever
