@@ -957,6 +957,35 @@ describe('reclaim: the assigned agent went offline', () => {
     );
   });
 
+  /* HAND THEM OVER AND SIGN OUT (owner, 29 Nov 2026). */
+  it('a hand-over the agent CHOSE is recorded as handed over, never as a miss', async () => {
+    const t = deps({ convo: owned, online: ['taker'], roster: ['taker'] });
+    await handleRouting(job({ immediate: true }), t.d);
+    expect(t.assign).toHaveBeenCalledWith('c1', 'taker');
+    expect(t.recordOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'gone', outcome: 'handed_over', stage: 'handover' }),
+    );
+  });
+
+  /* 2 Dec 2026: Sultan's chat moved to Nada while he was offline and nobody
+     told him. The agent who went now gets a notice saying where it went. */
+  it('tells the agent who went where the chat went', async () => {
+    const t = deps({ convo: owned, online: ['taker'], roster: ['taker'] });
+    await handleRouting(job(), t.d);
+    expect(t.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientId: 'gone', conversationId: 'c1', kind: 'moved_away' }),
+    );
+    const chosen = deps({ convo: owned, online: ['taker'], roster: ['taker'] });
+    await handleRouting(job({ immediate: true }), chosen.d);
+    expect(chosen.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'gone',
+        title: 'Your chat was handed over',
+        body: expect.stringContaining('You signed out'),
+      }),
+    );
+  });
+
   it('records the miss even when the chat goes to the pool', async () => {
     const t = deps({ convo: owned, online: [], roster: [] });
     await handleRouting(job(), t.d);

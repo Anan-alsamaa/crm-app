@@ -121,7 +121,7 @@ const NAV_TILES = [
  */
 
 function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSection[] }) {
-  const { user, logout } = useAuth();
+  const { user, signOut } = useAuth();
   const { t } = useTranslation();
   const name = staffDisplayName(user, '');
   const isCollapsed = ctx.collapsed;
@@ -236,7 +236,7 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
               </div>
               <button
                 type="button"
-                onClick={() => void logout()}
+                onClick={signOut}
                 aria-label={t('auth.signOut', { ns: 'common' })}
                 title={t('auth.signOut', { ns: 'common' })}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-rail-foreground/70 transition-[background-color,color,transform] duration-fast ease-out hover:bg-rail-active hover:text-rail-active-foreground active:scale-[0.94]"
@@ -333,7 +333,7 @@ function MobileBrand() {
 function Shell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
   const location = useLocation();
-  const { user, logout, can } = useAuth();
+  const { user, signOut, can } = useAuth();
   const displayName = staffDisplayName(user, 'Agent');
   const chatAlertsFor = receivesChatAlerts(user?.role?.name);
   // Command-palette open state is lifted here so the top-bar search trigger and
@@ -451,7 +451,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                   render - without this there is no way out on desktop. */}
               <button
                 type="button"
-                onClick={() => void logout()}
+                onClick={signOut}
                 aria-label={t('auth.signOut', { ns: 'common' })}
                 title={t('auth.signOut', { ns: 'common' })}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color] duration-fast ease-out hover:bg-secondary hover:text-foreground motion-safe:active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"

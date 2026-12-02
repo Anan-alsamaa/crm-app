@@ -239,6 +239,8 @@ const agentPresence = createAgentPresence();
 export async function reclaimConversationsOf(
   agentId: string,
   deps: Pick<ConnectionDeps, 'directus' | 'producer' | 'logger'>,
+  /** `true` = the agent chose to hand over on sign-out: move them now (owner, 29 Nov 2026). */
+  opts: { immediate?: boolean } = {},
 ): Promise<number> {
   const ids = await deps.directus.listAgentOwnedOpenConversationIds(agentId);
   if (ids.length === 0) return 0;
@@ -247,11 +249,15 @@ export async function reclaimConversationsOf(
       conversationId,
       stage: 'reclaim',
       previousAgentId: agentId,
+      ...(opts.immediate ? { immediate: true } : {}),
       attemptedAgentIds: [],
       outboundCountAtSchedule: 0,
     });
   }
-  deps.logger.info({ agentId, count: ids.length }, 'scheduled reclaim for an offline agent');
+  deps.logger.info(
+    { agentId, count: ids.length, immediate: opts.immediate === true },
+    opts.immediate ? 'handing over on sign-out' : 'scheduled reclaim for an offline agent',
+  );
   return ids.length;
 }
 
@@ -1124,9 +1130,12 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
   // delayed by tens of seconds, especially if the browser is in the middle
   // of navigating away from the route). Then we close the socket ourselves
   // so further events from this socket are dropped.
-  socket.on(SOCKET_EVENTS.agentLogout, async () => {
+  socket.on(SOCKET_EVENTS.agentLogout, async (payload?: { handover?: unknown }) => {
     if (data.kind !== 'agent' || !data.agentId) return;
     const userId = data.agentId;
+    /* "Hand them over and sign out" (owner, 29 Nov 2026). Absent - an older
+       portal, or Sign out with no open chats - keeps the 90 s grace period. */
+    const handover = payload?.handover === true;
     // Disconnect every socket we hold for this user, not just the one
     // that emitted the event. Reasoning: development HMR (and an
     // occasional flaky network) can leave orphan sockets registered to
@@ -1200,7 +1209,7 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
        * reclaim was scheduled, and the conversation was still owned by the
        * signed-out agent 105 seconds later.
        */
-      void reclaimConversationsOf(userId, deps).catch((err: unknown) =>
+      void reclaimConversationsOf(userId, deps, { immediate: handover }).catch((err: unknown) =>
         logger.warn({ err, agentId: userId }, 'reclaim scheduling failed after logout'),
       );
       /*

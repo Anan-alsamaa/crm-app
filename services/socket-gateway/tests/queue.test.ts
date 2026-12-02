@@ -4,6 +4,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Redis. We capture the constructed Queue so we can assert the emitted jobs.
 const queueAdd = vi.fn(async () => undefined);
 const queueClose = vi.fn(async () => undefined);
+/* Jobs the fake queue already holds, by id, with their state. */
+const held = new Map<string, { state: string; remove: ReturnType<typeof vi.fn> }>();
+const queueGetJob = vi.fn(async (id: string) => {
+  const j = held.get(id);
+  return j ? { getState: async () => j.state, remove: j.remove } : undefined;
+});
 const redisQuit = vi.fn(async () => undefined);
 const redisOn = vi.fn();
 
@@ -11,6 +17,7 @@ vi.mock('bullmq', () => ({
   Queue: vi.fn().mockImplementation((name: string) => ({
     name,
     add: queueAdd,
+    getJob: queueGetJob,
     close: queueClose,
   })),
 }));
@@ -30,6 +37,8 @@ const silentLogger = {
 } as never;
 
 beforeEach(() => {
+  held.clear();
+  queueGetJob.mockClear();
   queueAdd.mockClear();
   queueClose.mockClear();
   redisQuit.mockClear();
@@ -166,6 +175,94 @@ describe('createProducer — BullProducer (Redis enabled)', () => {
       .filter((c) => c[0] === 'reclaim')
       .map((c) => (c[2] as { jobId?: string } | undefined)?.jobId);
     expect(ids).toEqual(['route-reclaim-conv-10', 'route-reclaim-conv-10']);
+  });
+
+  /* 29 Nov 2026: a FINISHED reclaim kept its id (removeOnComplete keeps 1000)
+     and BullMQ ignores an add whose id exists - so the next sign-out could not
+     reclaim the same chat. A finished one is removed first; a WAITING one is
+     kept, so a flapping network still leaves one pending reclaim. */
+  it('a finished reclaim does not block the next one; a waiting one is kept', async () => {
+    const p = createProducer(
+      { redisEnabled: true, redisUrl: 'redis://localhost:6379' },
+      silentLogger,
+    );
+    const reclaim = () => {
+      queueAdd.mockResolvedValueOnce({ id: 'queued' } as never);
+      return p.enqueueRouting({
+        conversationId: 'conv-11',
+        stage: 'reclaim',
+        previousAgentId: 'agent-1',
+        attemptedAgentIds: [],
+        outboundCountAtSchedule: 0,
+      });
+    };
+    const done = { state: 'completed', remove: vi.fn(async () => undefined) };
+    held.set('route-reclaim-conv-11', done);
+    await reclaim();
+    expect(done.remove).toHaveBeenCalledTimes(1);
+
+    const waiting = { state: 'delayed', remove: vi.fn(async () => undefined) };
+    held.set('route-reclaim-conv-11', waiting);
+    await reclaim();
+    expect(waiting.remove).not.toHaveBeenCalled();
+  });
+
+  it('a failed lookup never stops the reclaim being queued', async () => {
+    const p = createProducer(
+      { redisEnabled: true, redisUrl: 'redis://localhost:6379' },
+      silentLogger,
+    );
+    queueGetJob.mockRejectedValueOnce(new Error('redis down'));
+    queueAdd.mockResolvedValueOnce({ id: 'queued' } as never);
+    await p.enqueueRouting({
+      conversationId: 'conv-12',
+      stage: 'reclaim',
+      previousAgentId: 'agent-1',
+      attemptedAgentIds: [],
+      outboundCountAtSchedule: 0,
+    });
+    expect(queueAdd).toHaveBeenCalledWith(
+      'reclaim',
+      expect.anything(),
+      expect.objectContaining({ jobId: 'route-reclaim-conv-12' }),
+    );
+  });
+
+  /* Owner, 29 Nov 2026: "Hand them over and sign out" moves the chats now. */
+  it('a sign-out handover runs at once, under its own id', async () => {
+    const p = createProducer(
+      { redisEnabled: true, redisUrl: 'redis://localhost:6379' },
+      silentLogger,
+    );
+    queueAdd.mockResolvedValueOnce({ id: 'queued' } as never);
+    await p.enqueueRouting({
+      conversationId: 'conv-13',
+      stage: 'reclaim',
+      previousAgentId: 'agent-1',
+      immediate: true,
+      attemptedAgentIds: [],
+      outboundCountAtSchedule: 0,
+    });
+    const opts = queueAdd.mock.calls.at(-1)![2] as { jobId?: string; delay?: number };
+    expect(opts.jobId).toBe('route-reclaim-conv-13-now');
+    expect(opts.delay).toBeUndefined();
+  });
+
+  it('the grace-period reclaim still waits', async () => {
+    const p = createProducer(
+      { redisEnabled: true, redisUrl: 'redis://localhost:6379' },
+      silentLogger,
+    );
+    queueAdd.mockResolvedValueOnce({ id: 'queued' } as never);
+    await p.enqueueRouting({
+      conversationId: 'conv-14',
+      stage: 'reclaim',
+      previousAgentId: 'agent-1',
+      attemptedAgentIds: [],
+      outboundCountAtSchedule: 0,
+    });
+    const opts = queueAdd.mock.calls.at(-1)![2] as { delay?: number };
+    expect(opts.delay).toBeGreaterThan(0);
   });
 
   it('NoopProducer returns null for notifications (Redis disabled)', async () => {

@@ -456,6 +456,18 @@ export function createRoutingRepo(client: YijiDirectusClient) {
      * Same allow-list shape as `agentsByLoad`: naming roles, never excluding
      * emails, so a new service account cannot join the alert list by accident.
      */
+    /** "Nada Al Noaima" - for the notice telling an agent where their chat went. */
+    async agentName(id: string): Promise<string | null> {
+      try {
+        const u = (await client.request(
+          readUser(id, { fields: ['first_name', 'last_name'] }) as never,
+        )) as { first_name?: string | null; last_name?: string | null };
+        return [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || null;
+      } catch {
+        return null;
+      }
+    },
+
     async supervisorIds(): Promise<string[]> {
       const alerted = await roleNamesWith(client, 'no_agents_alert', SUPERVISOR_ROLES);
       if (alerted.length === 0) return [];
@@ -496,7 +508,7 @@ export function createRoutingRepo(client: YijiDirectusClient) {
     async recordOutcome(row: {
       conversationId: string;
       agentId: string;
-      outcome: 'answered' | 'missed';
+      outcome: 'answered' | 'missed' | 'handed_over';
       stage: string;
       secondsHeld: number;
     }) {
