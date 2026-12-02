@@ -1330,7 +1330,8 @@ async function loadAgentReport(
       const missedBy = new Map<string, number>();
       const offeredBy = new Map<string, number>();
       for (const e of routingEvents) {
-        if (!e.agent) continue;
+        // A chat the agent handed on when signing out was never an offer to them.
+        if (!e.agent || e.outcome === 'handed_over') continue;
         offeredBy.set(e.agent, (offeredBy.get(e.agent) ?? 0) + 1);
         if (e.outcome === 'missed') missedBy.set(e.agent, (missedBy.get(e.agent) ?? 0) + 1);
       }

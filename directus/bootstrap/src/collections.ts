@@ -1749,13 +1749,13 @@ export const collections: CollectionSpec[] = [
       {
         field: 'outcome',
         type: 'string',
-        choices: ['answered', 'missed'],
+        choices: ['answered', 'missed', 'handed_over'],
         required: true,
       },
       {
         field: 'stage',
         type: 'string',
-        choices: ['assign', 'escalate', 'broadcast'],
+        choices: ['assign', 'escalate', 'broadcast', 'reclaim', 'handover'],
         required: true,
       },
       /* Seconds the agent had the conversation before this outcome was decided.

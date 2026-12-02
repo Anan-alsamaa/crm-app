@@ -13,15 +13,19 @@ const SOCKET = readFileSync(resolve(__dirname, '../src/lib/socket.ts'), 'utf8');
 describe('signing out in one tab', () => {
   it('tells the other tabs, after signing this one out', () => {
     const logout = AUTH.slice(AUTH.indexOf('const logout = useCallback'));
-    expect(logout.indexOf('await signOutHere()')).toBeLessThan(logout.indexOf('postMessage'));
-    expect(logout).toContain("bc.postMessage({ type: 'signed-out', userId: who })");
+    expect(logout.indexOf('await signOutHere(opts)')).toBeLessThan(logout.indexOf('postMessage'));
+    expect(logout).toContain(
+      "bc.postMessage({ type: 'signed-out', userId: who, handover: opts.handover === true });",
+    );
   });
 
   it('a tab that hears it signs itself out - only for the SAME person', () => {
     expect(AUTH).toContain(
       "if (e.data?.type !== 'signed-out' || !mine || e.data.userId !== mine) return;",
     );
-    expect(AUTH).toContain('void signOutHere();');
+    // ...carrying the hand-over choice, since the LAST tab to go is the one
+    // the server acts on.
+    expect(AUTH).toContain('void signOutHere({ handover: e.data.handover === true });');
   });
 
   it('the tab that hears it does not broadcast again (no echo loop)', () => {
@@ -40,5 +44,30 @@ describe('a tab the server disconnected', () => {
       "if (reason === 'io server disconnect' && globalThis.__yijiAgentSocket === socket) {",
     );
     expect(SOCKET).toContain('socket.connect();');
+  });
+});
+
+/* HAND THEM OVER AND SIGN OUT (owner, 29 Nov 2026). */
+describe('the Sign out button', () => {
+  const APP = readFileSync(resolve(__dirname, '../src/App.tsx'), 'utf8');
+  const signOut = AUTH.slice(AUTH.indexOf('const signOut = useCallback'));
+
+  it('asks first when the agent still owns open chats, else signs out at once', () => {
+    expect(signOut).toContain("status: { _eq: 'open' }");
+    expect(signOut).toContain('if (open > 0) setHandoverAsk(open);');
+    expect(signOut).toContain('else await logout();');
+  });
+
+  it('confirming hands them over now', () => {
+    expect(AUTH).toContain("'Hand them over and sign out'");
+    expect(AUTH).toContain('void logout({ handover: true })');
+    expect(SOCKET).toContain(
+      's.emit(SOCKET_EVENTS.agentLogout, { handover: opts.handover === true })',
+    );
+  });
+
+  it('every Sign out button goes through it', () => {
+    expect(APP).not.toContain('void logout()');
+    expect(APP.match(/onClick=\{signOut\}/g)?.length).toBe(2);
   });
 });
