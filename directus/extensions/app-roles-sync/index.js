@@ -1686,6 +1686,39 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     filter(`${collection}.items.update`, (payload) => canonicalVocab(collection, payload));
   }
 
+  /* A REJECTED COUPON LEAVES THE TICKET NOT COMPENSATED (owner, 2 Dec 2026:
+     Compensation said 264, Ticket breakdown 267). The agent's request marks the
+     ticket "Compensated" up front; when the request was rejected nothing changed
+     it back, so 12 November tickets claimed a coupon the customer never got.
+     So a rejection that leaves the ticket with no live coupon (not rejected,
+     not removed) sets it to Not Compensated. Nothing here ever turns a
+     ticket back to Compensated - that stays the agent's decision. */
+  action('coupon_approvals.items.update', async (meta) => {
+    if (meta?.payload?.status !== 'rejected') return;
+    try {
+      const keys = listOf(meta.keys);
+      const rows = await database('coupon_approvals').whereIn('id', keys).select('ticket');
+      const ticketIds = [...new Set(rows.map((r) => r.ticket).filter(Boolean).map(String))];
+      if (!ticketIds.length) return;
+      const schema = await getSchema();
+      const tickets = new services.ItemsService('tickets', { schema, accountability: null });
+      for (const id of ticketIds) {
+        const live = await database('coupon_approvals')
+          .where({ ticket: id })
+          .whereNot('status', 'rejected')
+          .whereNull('removed_at')
+          .count({ n: '*' })
+          .first();
+        if (Number(live?.n ?? 0) > 0) continue;
+        const t = await database('tickets').where({ id }).first('compensation');
+        if (String(t?.compensation ?? '') !== 'Compensated') continue;
+        await tickets.updateOne(id, { compensation: 'Not Compensated' });
+      }
+    } catch (err) {
+      warn(`ticket compensation follow-up failed: ${err?.message ?? err}`);
+    }
+  });
+
   action('app_roles.items.create', async (meta) => {
     try {
       await materialize(meta.key);
