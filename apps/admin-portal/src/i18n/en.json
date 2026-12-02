@@ -1539,7 +1539,8 @@
     "replacedBy": "Replaced by {{code}}",
     "editNotApplied": "Edit of {{code}} not applied",
     "replaces": "replaces {{code}}",
-    "issuingSide": "Issuing side"
+    "issuingSide": "Issuing side",
+    "approvedAll": "Approved (all)"
   },
   "auth": {
     "noPortalAccess": "This portal is not for your role",

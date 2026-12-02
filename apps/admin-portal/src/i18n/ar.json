@@ -374,7 +374,8 @@
     "replacedBy": "استُبدل بـ {{code}}",
     "editNotApplied": "لم يُطبَّق تعديل {{code}}",
     "replaces": "بديل عن {{code}}",
-    "issuingSide": "جهة الإصدار"
+    "issuingSide": "جهة الإصدار",
+    "approvedAll": "معتمد (الكل)"
   },
   "complaintDash": {
     "tableTotal": "الإجمالي",

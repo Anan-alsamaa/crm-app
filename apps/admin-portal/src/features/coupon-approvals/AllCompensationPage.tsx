@@ -34,6 +34,7 @@ import {
 } from '@yiji/shared-types';
 import { directus } from '../../lib/directus.js';
 import { displayContactName, normalizePhone } from '@yiji/shared-types';
+import { businessDayWindow } from '../../lib/date-range.js';
 import { usePinnedWidth } from '../../lib/pinned-width.js';
 import { ColumnScroller } from '../../components/ColumnScroller.js';
 import {
@@ -342,6 +343,9 @@ interface Column {
   get: (r: Row) => string;
 }
 
+/** Status filter value: every approved decision (approved, edited, assigned). */
+const APPROVED_ALL = 'decision:approved';
+
 export function AllCompensationPage() {
   const { t } = useTranslation();
   const rows = useAllCoupons();
@@ -468,15 +472,24 @@ export function AllCompensationPage() {
     [list],
   );
 
+  const dayWindow = useMemo(
+    () => businessDayWindow(from || '0000-01-01', to || '9999-12-31'),
+    [from, to],
+  );
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return list.filter((r) => {
-      const day = (r.date_created ?? '').slice(0, 10);
-      if (from && day < from) return false;
-      // Inclusive of the end day: "up to the 17th" means including the 17th.
-      if (to && day > to) return false;
+      /* THE SAME DAYS AS THE DASHBOARD (owner, 2 Dec 2026: "the amount should be
+         correct at all places"). This compared the raw UTC date while every
+         other report uses the business-day window, so a coupon near midnight
+         landed in a different day here (Nov: one coupon, 40 SAR apart). */
+      const at = (r.date_created ?? '').slice(0, 19);
+      if (from && at < dayWindow.fromIso) return false;
+      if (to && at > dayWindow.toIso) return false;
       if (agent && r.requested_by?.id !== agent) return false;
-      if (status && (r.status ?? 'pending') !== status) return false;
+      if (status === APPROVED_ALL) {
+        if (couponDecision(r.status) !== 'approved') return false;
+      } else if (status && (r.status ?? 'pending') !== status) return false;
       if (raisedFrom && (r.raised_from ?? '') !== raisedFrom) return false;
       if (issuingSide && (r.issuing_side ?? '').trim() !== issuingSide) return false;
       if (q) {
@@ -501,7 +514,7 @@ export function AllCompensationPage() {
       }
       return true;
     });
-  }, [list, from, to, agent, status, raisedFrom, issuingSide, query, itemOf]);
+  }, [list, dayWindow, from, to, agent, status, raisedFrom, issuingSide, query, itemOf]);
 
   /**
    * This report's own headline numbers, over the FILTERED set — a summary that
@@ -524,6 +537,10 @@ export function AllCompensationPage() {
       const decision = couponDecision(r.status);
       if (decision === 'approved') approved += 1;
       if (decision === 'pending') pending += 1;
+      /* APPROVED MONEY ONLY (owner, 2 Dec 2026): a rejected or pending coupon was
+         never given, so it is not money spent. Counting them put 416 SAR of
+         rejected coupons into November (6302 here vs 5926 on the Dashboard). */
+      if (decision !== 'approved') continue;
       const pct = Number(r.coupon_percent);
       if (Number.isFinite(pct) && pct > 0) percentCoupons += 1;
       else {
@@ -953,10 +970,20 @@ export function AllCompensationPage() {
                   setStatus(v);
                   setPage(1);
                 },
-                options: statuses.map((st) => ({
-                  value: st,
-                  label: String(t(`status.${st}`, { ns: 'common', defaultValue: st })),
-                })),
+                options: [
+                  /* Every approved coupon, given to the customer or not - the
+                     same set the Approved tile counts. */
+                  {
+                    value: APPROVED_ALL,
+                    label: String(
+                      t('compensationAll.approvedAll', { defaultValue: 'Approved (all)' }),
+                    ),
+                  },
+                  ...statuses.map((st) => ({
+                    value: st,
+                    label: String(t(`status.${st}`, { ns: 'common', defaultValue: st })),
+                  })),
+                ],
               },
               {
                 key: 'raisedFrom',
