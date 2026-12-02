@@ -97,6 +97,18 @@ export async function getSocket(): Promise<Socket> {
   socket.on('connect_error', (err: Error) => {
     if (isAuthError(err)) fireSessionExpired(socket);
   });
+  /*
+   * A TAB THE SERVER CUT, STILL SIGNED IN, RECONNECTS (29 Nov 2026).
+   * Socket.IO never reconnects after a SERVER-side disconnect. A tab left like
+   * that looked alive, queued every reply and flushed them later - Nada's
+   * "not sent, then sent twice". Our own sign-out clears the global first, so
+   * it is never mistaken for this.
+   */
+  socket.on('disconnect', (reason: string) => {
+    if (reason === 'io server disconnect' && globalThis.__yijiAgentSocket === socket) {
+      socket.connect();
+    }
+  });
   globalThis.__yijiAgentSocket = socket;
   return socket;
 }

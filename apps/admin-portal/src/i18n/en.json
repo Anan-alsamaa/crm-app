@@ -1469,7 +1469,8 @@
       "editApprovedCoupons": "Edit an approved coupon (applies at once: a new coupon replaces it, also in the customer's Yiji app; a used coupon cannot be edited)",
       "manageCompensationRules": "Edit the compensation rules (which complaint gets which coupon by default; a supervisor still approves every coupon)",
       "sendBranchMessages": "Message a branch (printed on its SaraPOS, no ticket)",
-      "viewBranchNotifyReport": "View the Branch notifications report (Agent KPI)"
+      "viewBranchNotifyReport": "View the Branch notifications report (Agent KPI)",
+      "searchAllChats": "Search and open any chat, including open chats of others"
     },
     "brands": "Brand access",
     "brandsHelp": "Tick brands to fence this role to them: their tickets, their branches, their names in the pickers. Nothing ticked means every brand. Tickets not yet linked to a branch stay visible either way, and chats cannot be brand-fenced — a chat has no brand until a ticket gives it one.",
@@ -1520,7 +1521,8 @@
     "replacedBy": "Replaced by {{code}}",
     "editNotApplied": "Edit of {{code}} not applied",
     "replaces": "replaces {{code}}",
-    "issuingSide": "Issuing side"
+    "issuingSide": "Issuing side",
+    "approvedAll": "Approved (all)"
   },
   "auth": {
     "noPortalAccess": "This portal is not for your role",

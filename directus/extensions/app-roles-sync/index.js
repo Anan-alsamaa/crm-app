@@ -217,6 +217,8 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     receive_chats: nameIn('wecare agent', 'wecare supervisor'),
     can_be_assigned: (_p, role) => role !== 'administrator',
     mark_busy: nameIn('wecare agent', 'wecare supervisor', 'wecare admin'),
+    /* Owner, 2 Dec 2026: supervisors find, check and close any chat. */
+    search_all_chats: nameIn('administrator', 'wecare supervisor', 'wecare admin'),
     no_agents_alert: nameIn('wecare supervisor', 'wecare admin', 'administrator'),
     view_contacts: holds('use_chat'),
     create_contacts: holds('use_chat'),
@@ -651,6 +653,15 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     edit_own_messages: [], // the gateway's message edit/delete
     receive_chats: [], // the gateway's presence + the workers' routing
     can_be_assigned: [], // the routing ladder + the portal's assign picker
+    /* Find, open and close ANY chat (owner, 2 Dec 2026): read and update every
+       conversation and its messages. The inbox LIST still shows only the
+       holder's own open chats; this is for search. */
+    search_all_chats: [
+      g('conversations', 'read'),
+      g('conversations', 'update'),
+      g('messages', 'read'),
+      ...readOnly('contacts'),
+    ],
     mark_busy: [], // the gateway's /jobs/busy
     no_agents_alert: [], // the workers' alert
     view_contacts: [],
