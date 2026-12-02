@@ -127,8 +127,11 @@ export function BrandsPage() {
     try {
       await deleteBrand.mutateAsync(confirmDelete.id);
       toast.success(t('brands.deleted', { defaultValue: 'Brand deleted.' }));
-    } catch {
-      toast.error(t('brands.deleteError', { defaultValue: 'Could not delete the brand.' }));
+    } catch (err) {
+      /* The server says WHY (owner, 29 Nov 2026: a brand or branch still in
+         use is never deleted - "set its status to closed instead"). */
+      const why = (err as { errors?: Array<{ message?: string }> } | null)?.errors?.[0]?.message;
+      toast.error(why || t('brands.deleteError', { defaultValue: 'Could not delete the brand.' }));
     } finally {
       setConfirmDelete(null);
     }

@@ -1563,6 +1563,68 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     };
   });
 
+  /*
+   * A BRAND OR BRANCH IN USE IS NEVER DELETED (owner, 29 Nov 2026).
+   *
+   * On 28 Sep the brands and 141 branches were deleted and re-created with
+   * new ids. Every Area Manager role still named the OLD brand ids, and a role
+   * restricted to a brand that no longer exists matches nothing - so Fahd
+   * (Poshak) and the other brand managers silently saw no tickets for two
+   * months, with no error anywhere.
+   *
+   * Brands never change (owner: "the brand names always remain same"), so a
+   * delete of one still in use is always a mistake. Branches open and close:
+   * a closed branch is marked closed (`status`), never deleted, because its
+   * tickets point at it. Refused for EVERYONE, the Administrator included -
+   * the 28 Sep deletions were made by an admin.
+   */
+  const asIds = (v) => {
+    const arr = Array.isArray(v) ? v : (parseJson(v) ?? []);
+    return Array.isArray(arr) ? arr.map((x) => String(x?.id ?? x)) : [];
+  };
+  const listOf = (keys) => (Array.isArray(keys) ? keys : [keys]).filter(Boolean).map(String);
+
+  async function rolesUsing(column, ids) {
+    const rows = await database('app_roles').select('name', column);
+    return rows.filter((r) => asIds(r[column]).some((id) => ids.includes(id))).map((r) => r.name);
+  }
+
+  filter('brands.items.delete', async (keys) => {
+    const ids = listOf(keys);
+    if (!ids.length) return keys;
+    const roles = await rolesUsing('brands', ids);
+    if (roles.length) {
+      throw new ForbiddenishError(
+        `This brand is used by the role(s) ${roles.join(', ')} - remove it there first. Brands are never deleted while in use.`,
+      );
+    }
+    const used = await database('stores').whereIn('brand', ids).count({ n: '*' }).first();
+    if (Number(used?.n ?? 0) > 0) {
+      throw new ForbiddenishError(
+        `This brand still has ${used.n} branch(es). Brands are never deleted while branches belong to them.`,
+      );
+    }
+    return keys;
+  });
+
+  filter('stores.items.delete', async (keys) => {
+    const ids = listOf(keys);
+    if (!ids.length) return keys;
+    const roles = await rolesUsing('stores', ids);
+    if (roles.length) {
+      throw new ForbiddenishError(
+        `This branch is used by the role(s) ${roles.join(', ')} - remove it there first.`,
+      );
+    }
+    const tickets = await database('tickets').whereIn('store', ids).count({ n: '*' }).first();
+    if (Number(tickets?.n ?? 0) > 0) {
+      throw new ForbiddenishError(
+        `This branch has ${tickets.n} ticket(s). Set its status to closed instead of deleting it, so its history stays.`,
+      );
+    }
+    return keys;
+  });
+
   action('app_roles.items.create', async (meta) => {
     try {
       await materialize(meta.key);
