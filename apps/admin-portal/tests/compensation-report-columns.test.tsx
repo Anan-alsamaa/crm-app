@@ -62,3 +62,31 @@ describe('ticket breakdown', () => {
     expect(BREAKDOWN).toContain('REPORT_COLUMN_KEYS.length');
   });
 });
+
+/* Owner, 2 Dec 2026: filter the Compensation report by issuing side
+   (Operations, Pickappo, Shurouq...), and the selection must show exactly
+   that side's coupons. */
+describe('the issuing side filter', () => {
+  const PAGE_SRC = readFileSync(
+    [
+      'src/features/coupon-approvals/AllCompensationPage.tsx',
+      'apps/admin-portal/src/features/coupon-approvals/AllCompensationPage.tsx',
+    ]
+      .map((r) => resolve(process.cwd(), r))
+      .find((f) => existsSync(f))!,
+    'utf8',
+  );
+  it('offers every issuing side the coupons actually carry', () => {
+    expect(PAGE_SRC).toMatch(
+      /new Set\(list\.map\(\(r\) => \(r\.issuing_side \?\? ''\)\.trim\(\)\)/,
+    );
+    expect(PAGE_SRC).toMatch(/key: 'issuingSide'/);
+  });
+  it('keeps only the chosen side, and clears with the other filters', () => {
+    expect(PAGE_SRC).toContain(
+      "if (issuingSide && (r.issuing_side ?? '').trim() !== issuingSide) return false;",
+    );
+    expect(PAGE_SRC).toContain("setIssuingSide('');");
+    expect(PAGE_SRC).toMatch(/raisedFrom \|\| issuingSide \|\|/);
+  });
+});
