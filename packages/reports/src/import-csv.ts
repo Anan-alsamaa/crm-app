@@ -3,6 +3,19 @@ import { toStoreSnapshot, type StoreMatch } from '@yiji/shared-types';
 import { COMPLAINT_COLUMN_KEYS, type ComplaintColumnKey } from './complaints.js';
 
 /**
+ * The file's compensation cell as one of the list's words (owner, 2 Dec 2026:
+ * one word per meaning). "Was compensated" is Compensated; anything that is not
+ * an answer - the 5 Oct import put agents' NAMES here - is left empty, and the
+ * report then reads the coupon instead (isCompensated).
+ */
+export function importedCompensation(cell: string | null | undefined): string | null {
+  const k = (cell ?? '').toLowerCase().replace(/[^a-z]+/g, '');
+  if (k === 'compensated' || k === 'wascompensated') return 'Compensated';
+  if (k === 'notcompensated' || k === 'wasnotcompensated') return 'Not Compensated';
+  return null;
+}
+
+/**
  * Read a ticket CSV in the operations report format.
  *
  * The rule is simply "put each column where it belongs": the header names the
@@ -369,7 +382,7 @@ export function ticketPayloadFromCsvRow(
     complaint_source: row.complaintSource ?? null,
     communication_method: row.communicationMethod ?? null,
     response_desc: row.responseDesc ?? null,
-    compensation: row.compensation ?? null,
+    compensation: importedCompensation(row.compensation),
     coupon_code: row.couponCode ?? null,
     coupon_value: toNumberCell(row.couponValue),
     coupon_percent: toNumberCell(row.couponPercent),
