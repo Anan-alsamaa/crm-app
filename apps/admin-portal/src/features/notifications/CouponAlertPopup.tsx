@@ -79,16 +79,20 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
   return (
     <Modal
       open
-      /* Esc and the backdrop do nothing: it stays until a button is pressed. */
+      /* Esc and the backdrop do nothing: it stays until a button is pressed.
+         hideChrome drops the Modal's own x, which would do nothing either. */
       onClose={() => undefined}
+      hideChrome
       size="md"
-      panelClassName="border-t-4 border-destructive"
-      title={
-        <span className="flex items-center gap-2 text-destructive">
+      /* panelClassName REPLACES the Modal's bg-card - keep the panel solid. */
+      panelClassName="bg-card border-t-4 border-destructive"
+    >
+      <div className="px-8 pb-6 pt-7">
+        <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-destructive">
           <svg
             aria-hidden
-            width="20"
-            height="20"
+            width="22"
+            height="22"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -100,13 +104,31 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
             <path d="M12 9v4M12 17h.01" />
           </svg>
           {title}
-        </span>
-      }
-      description={t('couponAlert.hint', {
-        defaultValue: 'A coupon safety check found a problem. Please review it.',
-      })}
-      footer={
-        <div className="flex flex-wrap justify-end gap-2">
+        </h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          {t('couponAlert.hint', {
+            defaultValue: 'A coupon safety check found a problem. Please review it.',
+          })}
+        </p>
+        <ul className="mt-5 max-h-[50vh] space-y-3 overflow-auto" data-testid="coupon-alert-list">
+          {alerts.map((a) => (
+            <li
+              key={a.id}
+              className="rounded-lg bg-destructive/5 px-4 py-3 ring-1 ring-destructive/15"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-semibold text-foreground">{a.title}</span>
+                <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+                  {formatRelative(a.date_created)}
+                </span>
+              </div>
+              <p className="mt-1 whitespace-pre-line break-words text-sm text-foreground/90">
+                {a.body}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => void acknowledge()}>
             {t('couponAlert.gotIt', { defaultValue: 'Got it' })}
           </Button>
@@ -120,23 +142,7 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
             {t('couponAlert.open', { defaultValue: 'Open coupon approvals' })}
           </Button>
         </div>
-      }
-    >
-      <ul className="max-h-[50vh] space-y-3 overflow-auto" data-testid="coupon-alert-list">
-        {alerts.map((a) => (
-          <li key={a.id} className="rounded-lg bg-destructive/5 px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-sm font-semibold text-foreground">{a.title}</span>
-              <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-                {formatRelative(a.date_created)}
-              </span>
-            </div>
-            <p className="mt-1 whitespace-pre-line break-words text-sm text-foreground/90">
-              {a.body}
-            </p>
-          </li>
-        ))}
-      </ul>
+      </div>
     </Modal>
   );
 }
