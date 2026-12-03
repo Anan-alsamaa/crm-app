@@ -71,11 +71,11 @@ describe('coupon alert popup', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('Open coupon approvals marks it read and goes there', async () => {
+  it('Open coupon approvals marks it read and opens THAT coupon', async () => {
     renderBell();
     await userEvent.click(screen.getByRole('button', { name: 'Open coupon approvals' }));
     expect(markRead).toHaveBeenCalledWith('n1');
-    expect(navigate).toHaveBeenCalledWith('/coupon-approvals');
+    expect(navigate).toHaveBeenCalledWith('/coupon-approvals?code=OPS-G78NRE26');
   });
 
   it('there is no Got it button any more', () => {
@@ -102,5 +102,20 @@ describe('coupon alert popup', () => {
       { ...COUPON, id: 'n4', payload: null },
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the code chip opens that coupon', async () => {
+    renderBell();
+    await userEvent.click(screen.getByRole('button', { name: 'OPS-G78NRE26' }));
+    expect(navigate).toHaveBeenCalledWith('/coupon-approvals?code=OPS-G78NRE26');
+  });
+
+  it('alerts naming different coupons: the red button opens the plain page', async () => {
+    renderBell([
+      COUPON,
+      { ...COUPON, id: 'n2', payload: { kind: 'coupon_misuse', codes: ['OPS-4MBUKAXY'] } },
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Open coupon approvals' }));
+    expect(navigate).toHaveBeenCalledWith('/coupon-approvals');
   });
 });
