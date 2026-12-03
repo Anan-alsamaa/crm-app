@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { BellIcon, cn, formatRelative, Pill } from '@yiji/ui';
 import { useNotifications, useMarkNotificationRead } from './api.js';
+import { CouponAlertPopup } from './CouponAlertPopup.js';
 
 type NotifTone = 'destructive' | 'warning' | 'success' | 'primary' | 'muted' | 'pink';
 
@@ -126,6 +127,7 @@ export function NotificationBell(): JSX.Element {
 
   return (
     <div className="relative" ref={rootRef}>
+      <CouponAlertPopup list={list} />
       <button
         ref={triggerRef}
         type="button"
