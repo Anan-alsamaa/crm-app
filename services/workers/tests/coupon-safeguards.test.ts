@@ -9,6 +9,8 @@ import {
 } from '../src/processors/coupon-push.js';
 import {
   findMisuse,
+  findOveruse,
+  isCanceledOrder,
   nationalPhone,
   riyadhDay,
   runCouponMisuseCheck,
@@ -368,5 +370,65 @@ describe('runCouponMisuseCheck', () => {
     });
     expect(r.status).toBe('failed');
     expect(t.added).toEqual([]);
+  });
+});
+
+describe('findOveruse (owner, 3 Dec: OPS-G78NRE26 used on 8 Oct and again on 2 Nov)', () => {
+  const row: CrmCouponRow = {
+    id: 'r1',
+    coupon_code: 'OPS-G78NRE26',
+    yiji_coupon_user_id: 26505,
+    yiji_used_order: '1335918',
+    usage_limit: 1,
+  };
+  const use = (orderId: string, o: Partial<YijiCouponOrder> = {}) =>
+    order({ orderId, couponGrantId: '26505', couponId: 5, orderStatus: '10', ...o });
+
+  it('a second use after the stamped first use is found', () => {
+    expect(findOveruse([use('1364615')], [row])).toEqual([
+      expect.objectContaining({
+        kind: 'overuse',
+        code: 'OPS-G78NRE26',
+        key: 'overuse:OPS-G78NRE26:1364615',
+      }),
+    ]);
+  });
+
+  it('the first use itself is not overuse', () => {
+    expect(findOveruse([use('1335918')], [row])).toEqual([]);
+    expect(findOveruse([use('1')], [{ ...row, yiji_used_order: null }])).toEqual([]);
+  });
+
+  it('a cancelled order gave the coupon back and does not count', () => {
+    expect(isCanceledOrder('12')).toBe(true);
+    expect(isCanceledOrder('Canceled')).toBe(true);
+    expect(isCanceledOrder('10')).toBe(false);
+    const fresh = { ...row, yiji_used_order: null };
+    expect(
+      findOveruse(
+        [use('1405377', { orderStatus: '12' }), use('1405384', { orderStatus: '13' })],
+        [fresh],
+      ),
+    ).toEqual([]);
+  });
+
+  it('two live uses in one day of a 1-use coupon: the later one is found', () => {
+    const fresh = { ...row, yiji_used_order: null };
+    const f = findOveruse(
+      [
+        use('B', { placedAt: '2026-12-02T12:00:00' }),
+        use('A', { placedAt: '2026-12-02T09:00:00' }),
+      ],
+      [fresh],
+    );
+    expect(f.map((x) => x.key)).toEqual(['overuse:OPS-G78NRE26:B']);
+  });
+
+  it('respects a Number of uses above 1', () => {
+    expect(findOveruse([use('1364615')], [{ ...row, usage_limit: 2 }])).toEqual([]);
+  });
+
+  it('another customer copy is not overuse (that is misuse)', () => {
+    expect(findOveruse([use('9', { couponGrantId: '777' })], [row])).toEqual([]);
   });
 });
