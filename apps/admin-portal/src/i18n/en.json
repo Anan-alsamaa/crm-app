@@ -1955,5 +1955,11 @@
     "ticketType": "Ticket type",
     "total": "Total",
     "views": "Branch notification views"
+  },
+  "couponAlert": {
+    "many": "{{count}} coupon alerts",
+    "hint": "A coupon safety check found a problem. Please review it.",
+    "gotIt": "Got it",
+    "open": "Open coupon approvals"
   }
 }
