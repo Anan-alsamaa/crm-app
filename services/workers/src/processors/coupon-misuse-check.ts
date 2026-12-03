@@ -28,13 +28,26 @@ import {
  * coupon can be read by id. Load: a day is ~1,000 orders = 2-3 pages; two days
  * a run, plus one read per coupon id never seen before (cached in Redis).
  *
- * Each finding is alerted ONCE (a Redis key per finding), so a run every few
- * hours does not repeat itself.
+ * Each finding is alerted ONCE (a Redis key per finding), so runs never
+ * repeat themselves.
+ *
+ * 3. OVERUSE (owner, 3 Dec 2026) - the customer it was given to used it more
+ *    times than its "Number of uses". OPS-G78NRE26 (15 SAR, 1 use) paid for
+ *    order 1335918 on 8 Oct and order 1364615 on 2 Nov: Yiji resets the
+ *    monthly use count on the 1st, and coupons made before 5 Nov carry a
+ *    10000 SAR total limit, so nothing stopped the second use. New coupons
+ *    have a total limit in SAR; this is the safety net if a limit ever drifts.
+ *    No extra Yiji call - the orders are already read, and the first use is
+ *    the `yiji_used_order` stamp below. Cancelled orders give the coupon back
+ *    and never count.
+ *
+ * ONCE A DAY (owner, 3 Dec 2026: "1 check per day is enough" - Yiji load).
+ * Each run reads yesterday and today, so a daily run misses no order.
  */
 
 export const COUPON_MISUSE_CHECK_JOB = 'coupon_misuse_check';
 const SCHEDULER = 'coupon-misuse-check';
-export const DEFAULT_COUPON_MISUSE_CHECK_MS = 3 * 60 * 60_000;
+export const DEFAULT_COUPON_MISUSE_CHECK_MS = 24 * 60 * 60_000;
 /** New coupon ids resolved per run - a cap, so a first run cannot burst. */
 const MAX_COUPON_READS = 60;
 /** How far back the Private check looks at newly created coupons. */
@@ -58,12 +71,14 @@ export interface CrmCouponRow {
   yiji_pushed_at?: string | null;
   /** Stamped when Yiji shows the coupon used (2026-11-11). */
   yiji_used_order?: string | null;
+  /** The CRM's "Number of uses"; absent = 1. */
+  usage_limit?: number | null;
   /** The row's vendor: this check reads Yiji v1 and must skip other platforms. */
   vendor?: { platform?: string | null } | null;
 }
 
 export interface MisuseFinding {
-  kind: 'misuse' | 'not_private';
+  kind: 'misuse' | 'not_private' | 'overuse';
   code: string;
   /** The order(s) or coupon id that proves it. */
   detail: string;
@@ -83,6 +98,52 @@ export function nationalPhone(p: string | null | undefined): string {
 /** Yiji's local day (Riyadh, UTC+3) for a moment, `YYYY-MM-DD`. */
 export function riyadhDay(at: Date): string {
   return new Date(at.getTime() + 3 * 60 * 60_000).toISOString().slice(0, 10);
+}
+
+/** A cancelled order gives the coupon back: Yiji 11 canceled, 12 force_cancel. */
+export function isCanceledOrder(status: string | null | undefined): boolean {
+  const s = String(status ?? '')
+    .trim()
+    .toLowerCase();
+  return s === '11' || s === '12' || s.includes('cancel');
+}
+
+/**
+ * Pure: CRM coupons the intended customer used more times than allowed. Uses
+ * = the stamped first use (when it is not among `orders`) + every order here
+ * on the CRM's own grant that was not cancelled. Each order past the allowance
+ * is one finding.
+ */
+export function findOveruse(orders: YijiCouponOrder[], rows: CrmCouponRow[]): MisuseFinding[] {
+  const byGrant = new Map<string, CrmCouponRow>();
+  for (const r of rows)
+    if (r.yiji_coupon_user_id != null && r.coupon_code)
+      byGrant.set(String(r.yiji_coupon_user_id), r);
+  const live = new Map<string, YijiCouponOrder[]>();
+  for (const o of orders) {
+    if (!byGrant.has(o.couponGrantId) || isCanceledOrder(o.orderStatus)) continue;
+    const list = live.get(o.couponGrantId) ?? [];
+    if (!list.some((x) => x.orderId === o.orderId)) list.push(o);
+    live.set(o.couponGrantId, list);
+  }
+  const out: MisuseFinding[] = [];
+  const seen = new Set(orders.map((o) => o.orderId));
+  for (const [grant, list] of live) {
+    const row = byGrant.get(grant)!;
+    const allowed = Math.max(1, Number(row.usage_limit) || 1);
+    list.sort((a, b) => String(a.placedAt ?? '').localeCompare(String(b.placedAt ?? '')));
+    const prior = row.yiji_used_order && !seen.has(row.yiji_used_order) ? 1 : 0;
+    const uses = [...(prior ? [row.yiji_used_order!] : []), ...list.map((o) => o.orderId)];
+    for (const orderId of uses.slice(allowed)) {
+      out.push({
+        kind: 'overuse',
+        code: row.coupon_code!,
+        detail: `order ${orderId} (allowed ${allowed}, first use ${uses[0]})`,
+        key: `overuse:${row.coupon_code}:${orderId}`,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -179,6 +240,7 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
             'yiji_coupon_id',
             'yiji_pushed_at',
             'yiji_used_order',
+            'usage_limit',
             { vendor: ['platform'] },
           ],
           limit: -1,
@@ -205,7 +267,7 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
   try {
     for (const d of days) orders = orders.concat(await deps.readOrders(d));
   } catch (err) {
-    /* The next run is a few hours away; an outage is not a finding. */
+    /* The next run reads this day again; an outage is not a finding. */
     logger.warn({ err: errorText(err) }, 'coupon misuse check: Yiji orders could not be read');
     return { status: 'failed', orders: 0, findings: 0 };
   }
@@ -226,7 +288,7 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
   let stamped = 0;
   for (const o of orders) {
     const r = crmByGrant.get(o.couponGrantId);
-    if (!r) continue;
+    if (!r || isCanceledOrder(o.orderStatus)) continue; // a cancelled order gave it back
     try {
       await directus.request(
         updateItem('coupon_approvals' as never, r.id, {
@@ -279,7 +341,7 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
     }
   }
 
-  const findings = findMisuse(orders, rows, codeById);
+  const findings = [...findMisuse(orders, rows, codeById), ...findOveruse(orders, rows)];
 
   /* NOT PRIVATE: every CRM coupon created in the last few days whose Yiji id
      the CRM knows, read back. */
@@ -342,6 +404,7 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
 
   const misuse = fresh.filter((f) => f.kind === 'misuse');
   const notPrivate = fresh.filter((f) => f.kind === 'not_private');
+  const overuse = fresh.filter((f) => f.kind === 'overuse');
   const lines: string[] = [];
   if (misuse.length) {
     const byCode = new Map<string, string[]>();
@@ -362,10 +425,24 @@ export async function runCouponMisuseCheck(deps: CouponMisuseDeps): Promise<Coup
         .join('; ')}`,
     );
   }
+  if (overuse.length) {
+    lines.push(
+      `Used more times than allowed: ${overuse
+        .slice(0, 8)
+        .map((f) => `${f.code} - ${f.detail}`)
+        .join('; ')}`,
+    );
+  }
   const title = misuse.length
     ? 'Coupon used by the wrong customer'
-    : 'Coupon is not Private on Yiji';
-  const body = `${lines.join('. ')}. Check the coupon on Yiji and remove other customers' copies.`;
+    : notPrivate.length
+      ? 'Coupon is not Private on Yiji'
+      : 'Coupon used more times than allowed';
+  const body = `${lines.join('. ')}. ${
+    misuse.length || notPrivate.length
+      ? "Check the coupon on Yiji and remove other customers' copies."
+      : 'Check the coupon and its limits on Yiji.'
+  }`;
   const told = await alertAdministrators(
     {
       directus,
