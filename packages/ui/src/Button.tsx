@@ -74,9 +74,20 @@ const variants: Record<Variant, string> = {
   success:
     'bg-success text-success-foreground border border-transparent ' +
     'shadow-md shadow-success/25 hover:bg-success/90 hover:shadow-lg hover:shadow-success/35',
+  /*
+   * HOVER GOES ONE SHADE DARKER, like `brand` (owner, 3 Dec 2026: "the red
+   * button, on hover should have the button animation. right now has nothing").
+   * `hover:bg-destructive/90` faded it toward the page - the rule of 2026-10-05
+   * is darker on hover and press. color-mix keeps the hue in both themes
+   * without a new token in each portal.
+   */
   destructive:
     'bg-destructive text-destructive-foreground border border-transparent ' +
-    'shadow-sm shadow-destructive/30 hover:bg-destructive/90',
+    'shadow-[0_8px_24px_-12px_oklch(var(--destructive)/0.5)] ' +
+    'hover:bg-[color-mix(in_oklch,oklch(var(--destructive))_86%,black)] ' +
+    'hover:shadow-[0_10px_28px_-12px_oklch(var(--destructive)/0.65)] ' +
+    'active:bg-[color-mix(in_oklch,oklch(var(--destructive))_78%,black)] ' +
+    'active:shadow-[0_4px_12px_-8px_oklch(var(--destructive)/0.7)]',
   /*
    * A TINTED red, for an action that ENDS something without destroying it.
    *
