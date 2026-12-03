@@ -7,6 +7,17 @@ import { useMarkNotificationRead, type NotificationRow } from './api.js';
 /** The worker's coupon safety alerts (misuse, overuse, not Private). */
 export const COUPON_ALERT_KIND = 'coupon_misuse';
 
+/** The coupon codes an alert names (the worker sends them in `payload.codes`). */
+export function alertCodes(n: NotificationRow): string[] {
+  const codes = (n.payload as { codes?: unknown } | null | undefined)?.codes;
+  return Array.isArray(codes) ? codes.filter((c): c is string => typeof c === 'string' && !!c) : [];
+}
+
+/** Coupon approvals opened on one coupon (`?code=`), or the plain page. */
+export function couponLink(code?: string): string {
+  return code ? `/coupon-approvals?code=${encodeURIComponent(code)}` : '/coupon-approvals';
+}
+
 export function isCouponAlert(n: NotificationRow): boolean {
   return !n.read_at && n.payload?.kind === COUPON_ALERT_KIND;
 }
@@ -63,6 +74,13 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
   }, [alerts]);
 
   if (!alerts.length) return null;
+
+  /* The red button opens THE coupon when the alerts name exactly one. */
+  const codes = [...new Set(alerts.flatMap(alertCodes))];
+  const open = async (code?: string) => {
+    await acknowledge();
+    navigate(couponLink(code));
+  };
 
   const acknowledge = async () => {
     await Promise.all(alerts.map((a) => markRead.mutateAsync(a.id).catch(() => null)));
@@ -145,16 +163,27 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
               <p className="mt-1 whitespace-pre-line break-words text-sm text-foreground/90">
                 {a.body}
               </p>
+              {alertCodes(a).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {alertCodes(a).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => void open(c)}
+                      className="rounded-full bg-card px-2.5 py-0.5 font-mono text-2xs font-semibold text-destructive ring-1 ring-destructive/25 transition-[background-color,box-shadow] duration-fast ease-out hover:bg-destructive/10 hover:ring-destructive/40"
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button
             variant="destructive"
-            onClick={async () => {
-              await acknowledge();
-              navigate('/coupon-approvals');
-            }}
+            onClick={() => void open(codes.length === 1 ? codes[0] : undefined)}
           >
             {t('couponAlert.open', { defaultValue: 'Open coupon approvals' })}
           </Button>

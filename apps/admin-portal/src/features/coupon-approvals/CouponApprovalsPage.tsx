@@ -1947,8 +1947,17 @@ export function CouponApprovalsPage() {
   /* A reader who cannot decide (the CEO, owner 2026-10-15) has no "pending
      to work": they open on every status. Deciders still open on pending. */
   const canDecide = can('approve_coupons');
+  /* OPENED FOR ONE COUPON (owner, 3 Dec 2026: "open coupon approval on click
+     should have that specific coupon searched ... and display only that 1
+     coupon"). `?code=` - from the coupon alert popup - opens on All statuses
+     (an alerted coupon is usually assigned, not pending) with the code in the
+     search box. Read from the address bar once, at mount (no router hook: the
+     page also renders outside a router in tests). */
+  const [linkedCode] = useState(
+    () => new URLSearchParams(window.location.search).get('code')?.trim() ?? '',
+  );
   const [view, setView] = useState<CouponApprovalStatus | 'all'>(() =>
-    canDecide ? 'pending' : 'all',
+    linkedCode ? 'all' : canDecide ? 'pending' : 'all',
   );
   const approvals = useCouponApprovals(view);
   const decide = useDecideCoupon();
@@ -1958,7 +1967,7 @@ export function CouponApprovalsPage() {
   const replacements = useCouponReplacements();
 
   const all = approvals.data ?? [];
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(linkedCode);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 

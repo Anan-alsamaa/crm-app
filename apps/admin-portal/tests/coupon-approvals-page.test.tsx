@@ -124,6 +124,22 @@ async function expandFirst(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('CouponApprovalsPage', () => {
+  it('opened for one coupon (?code=), it shows All statuses filtered to that code', () => {
+    window.history.pushState({}, '', '/coupon-approvals?code=OPS-ONE');
+    api.useCouponApprovals.mockReturnValue({
+      data: [
+        { ...pending, id: 'x1', coupon_code: 'OPS-ONE', status: 'assigned' },
+        { ...pending, id: 'x2', coupon_code: 'OPS-TWO' },
+      ],
+      isLoading: false,
+    });
+    renderPage();
+    window.history.pushState({}, '', '/');
+    expect(api.useCouponApprovals).toHaveBeenCalledWith('all');
+    expect(screen.getByDisplayValue('OPS-ONE')).toBeInTheDocument();
+    expect(screen.queryByText(/OPS-TWO/)).toBeNull();
+  });
+
   it('opens on what is still waiting, not on settled history', () => {
     renderPage();
     // The supervisor's live question is "what am I holding up".
