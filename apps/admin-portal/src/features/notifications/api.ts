@@ -11,6 +11,8 @@ export interface NotificationRow {
   link: string | null;
   read_at: string | null;
   date_created: string | null;
+  /** Worker extras; `kind: 'coupon_misuse'` opens the coupon alert popup. */
+  payload?: { kind?: string } | null;
 }
 
 /**
@@ -51,7 +53,7 @@ export function useNotifications() {
           {
             limit: 30,
             filter: { recipient: { _eq: recipient } },
-            fields: ['id', 'type', 'title', 'body', 'link', 'read_at', 'date_created'],
+            fields: ['id', 'type', 'title', 'body', 'link', 'read_at', 'date_created', 'payload'],
             sort: ['-date_created'],
           } as never,
         ) as never,
