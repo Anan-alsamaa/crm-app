@@ -79,16 +79,36 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
   return (
     <Modal
       open
-      /* Esc and the backdrop do nothing: it stays until a button is pressed.
-         hideChrome drops the Modal's own x, which would do nothing either. */
+      /* Esc and the backdrop do nothing: it stays until the x or "Open coupon
+         approvals" (owner, 3 Dec 2026: "have the x button to close and remove
+         the got it"). Both mark it read. Our own x, not the Modal's, because
+         the Modal's also fires on Esc / backdrop. */
       onClose={() => undefined}
       hideChrome
       size="md"
       /* panelClassName REPLACES the Modal's bg-card - keep the panel solid. */
       panelClassName="bg-card border-t-4 border-destructive"
     >
-      <div className="px-8 pb-6 pt-7">
-        <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-destructive">
+      <div className="relative px-8 pb-6 pt-7">
+        <button
+          type="button"
+          onClick={() => void acknowledge()}
+          aria-label={t('couponAlert.close', { defaultValue: 'Close' })}
+          className="absolute end-4 top-4 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[transform,background-color,color] duration-fast ease-out hover:bg-secondary hover:text-foreground active:scale-[0.94]"
+        >
+          <svg
+            aria-hidden
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+        <h2 className="flex items-center gap-2 pe-8 font-display text-xl font-bold tracking-tight text-destructive">
           <svg
             aria-hidden
             width="22"
@@ -129,9 +149,6 @@ export function CouponAlertPopup({ list }: { list: NotificationRow[] }): JSX.Ele
           ))}
         </ul>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => void acknowledge()}>
-            {t('couponAlert.gotIt', { defaultValue: 'Got it' })}
-          </Button>
           <Button
             variant="destructive"
             onClick={async () => {
