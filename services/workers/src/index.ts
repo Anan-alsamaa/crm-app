@@ -285,7 +285,7 @@ async function main(): Promise<void> {
     logger.warn({ err: (err as Error).message }, 'yiji volume alert could not be scheduled');
   }
 
-  /* CRM coupons used by the wrong customer / not Private on Yiji, every 3 h;
+  /* CRM coupons used by the wrong customer / more than allowed / not Private on Yiji, once a day;
      the Administrator is told in-app (owner, 2026-11-02).
      `COUPON_MISUSE_CHECK_MS=0` turns it off. */
   const couponMisuseCheckMs = Number(
