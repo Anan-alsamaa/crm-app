@@ -65,8 +65,14 @@ const variants: Record<Variant, string> = {
   secondary:
     'bg-secondary text-foreground border border-transparent ' +
     'ring-1 ring-foreground/[0.06] hover:ring-foreground/[0.12]',
+  /* HOVER MUST SHOW ON A CARD (owner, 3 Dec 2026: "on the gotit button theres
+     no hover animation"). `hover:bg-card` is invisible on a card or popup - the
+     usual home of an outline button - so hover fills with `secondary` and the
+     ring firms up; press goes one step further. */
   outline:
-    'bg-card/40 text-foreground border-0 ring-1 ring-foreground/[0.08] hover:bg-card hover:ring-foreground/[0.14]',
+    'bg-card/40 text-foreground border-0 ring-1 ring-foreground/[0.08] ' +
+    'hover:bg-secondary hover:ring-foreground/[0.18] ' +
+    'active:bg-[color-mix(in_oklch,oklch(var(--secondary))_90%,black)]',
   ghost: 'bg-transparent text-foreground border border-transparent hover:bg-secondary/60',
   // Positive terminal action (resolve, mark solved). Carries the same visual
   // weight and glow as the default CTA so it reads as a primary action, but in
