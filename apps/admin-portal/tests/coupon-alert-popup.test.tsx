@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
  * THE COUPON ALERT POPUP (owner, 3 Dec 2026: "a popup in the page").
  *
  * An unread coupon safety alert (payload kind coupon_misuse) opens a centred
- * popup on any page; it stays until Got it / Open coupon approvals, both of
+ * popup on any page; it stays until the x / Open coupon approvals, both of
  * which mark it read. Other notifications never pop up.
  */
 
@@ -64,9 +64,9 @@ describe('coupon alert popup', () => {
     expect(dialog).toHaveTextContent('OPS-G78NRE26');
   });
 
-  it('Got it marks it read and does not navigate', async () => {
+  it('the x closes it, marks it read and does not navigate', async () => {
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(markRead).toHaveBeenCalledWith('n1');
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -76,6 +76,11 @@ describe('coupon alert popup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open coupon approvals' }));
     expect(markRead).toHaveBeenCalledWith('n1');
     expect(navigate).toHaveBeenCalledWith('/coupon-approvals');
+  });
+
+  it('there is no Got it button any more', () => {
+    renderBell();
+    expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
   });
 
   it('Escape does not dismiss it', async () => {
