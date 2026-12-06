@@ -1468,8 +1468,10 @@ export function ComplaintDashboard({
             {/* Leads the grid, as it does on his page. Not the same cut as "By
                 agent": that ranks who logged the most, this ranks who is still
                 holding unfinished work — a heavy logger with nothing
-                outstanding is the opposite of a problem. */}
-            {view === 'agent' && (
+                outstanding is the opposite of a problem.
+                Hidden when nobody holds an unsolved ticket (owner, 6 Dec 2026:
+                "if there are no unresolved tickets by agent then dont show it"). */}
+            {view === 'agent' && d.byOpenAgent.rows.length > 0 && (
               <CutCard
                 title={t('complaintDash.unsolvedByAgent', {
                   defaultValue: 'Unsolved tickets by agent',
