@@ -40,6 +40,7 @@ import {
 } from './attachments.js';
 import { createTokenBucket } from './rate-limit.js';
 import { notifyNoteMentions } from './mention-notify.js';
+import { replyRefusedBy } from './reply-claim.js';
 
 /**
  * Whether this agent may be handed a customer chat — and therefore is worth
@@ -179,6 +180,9 @@ export interface ConnectionDeps {
     isOnline?(userId: string): Promise<boolean>;
     /** An agent is typing in a chat - routing holds it for them (owner, 2 Dec 2026). */
     markTyping?(conversationId: string, agentId: string): Promise<void>;
+    /** First replier wins a waiting chat (owner, 6 Dec 2026 - see reply-claim). */
+    claimReply?(conversationId: string, agentId: string): Promise<string>;
+    peekReplyClaim?(conversationId: string): Promise<string | null>;
   };
 }
 
@@ -1302,6 +1306,35 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
             code: 'conversation_unavailable',
             message: 'that conversation no longer exists',
           });
+        }
+        /* FIRST REPLY WINS A WAITING CHAT (owner, 6 Dec 2026) - see reply-claim.ts. */
+        const store = deps.presenceStore;
+        if (data.agentId && isRoutable(data) && store?.claimReply && store.peekReplyClaim) {
+          const owner = await directus.getConversationOwner(convId).catch(() => undefined);
+          const takenBy = await replyRefusedBy(
+            {
+              claimReply: store.claimReply.bind(store),
+              peekReplyClaim: store.peekReplyClaim.bind(store),
+            },
+            convId,
+            data.agentId,
+            owner,
+          );
+          if (takenBy) {
+            const name =
+              (await directus
+                .activeStaffUsers([takenBy])
+                .then((u) => u[0]?.name)
+                .catch(() => null)) ?? 'Another agent';
+            logger.info(
+              { convId, agentId: data.agentId, takenBy },
+              'reply refused: chat already taken',
+            );
+            return socket.emit(SOCKET_EVENTS.error, {
+              code: 'conversation_taken',
+              message: `${name} already took this chat. Your reply was not sent.`,
+            });
+          }
         }
       }
       // Attachment validation (MIME allow-list + size cap) before persisting.
