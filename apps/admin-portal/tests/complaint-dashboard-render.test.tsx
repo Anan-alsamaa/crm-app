@@ -436,6 +436,17 @@ describe('ComplaintDashboard — click-through drill-down', () => {
     expect(screen.getByText(/Unsolved tickets by agent: Sara/)).toBeInTheDocument();
   });
 
+  it('hides "Unsolved tickets by agent" when nobody holds an unsolved ticket', () => {
+    api.useComplaintMetrics.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { ...METRICS, byOpenAgent: { ...METRICS.byOpenAgent, rows: [] } },
+    });
+    renderDash();
+    expect(screen.queryByText('Unsolved tickets by agent')).not.toBeInTheDocument();
+    expect(screen.getByText('By ticket type')).toBeInTheDocument();
+  });
+
   it('totals the compensation of whatever slice was opened', async () => {
     const user = userEvent.setup();
     renderDash();
