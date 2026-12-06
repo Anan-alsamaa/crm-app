@@ -16,6 +16,7 @@
  * actually gone would silently swallow every conversation routed to them.
  */
 import type { Redis, Cluster } from 'ioredis';
+import { REPLY_CLAIM_HOLD_MS, replyClaimKey, type ReplyClaimStore } from './reply-claim.js';
 
 /** Sorted set: member = agent user id, score = last activity (epoch ms). */
 const KEY = 'presence:agents';
@@ -36,7 +37,7 @@ export const typingKey = (conversationId: string): string => `routing:typing:${c
  */
 export const TYPING_HOLD_MS = 30_000;
 
-export interface PresenceStore {
+export interface PresenceStore extends Partial<ReplyClaimStore> {
   /** An agent is typing in a chat: routing must not move it from them. Optional for fakes. */
   markTyping?(conversationId: string, agentId: string): Promise<void>;
   online(userId: string): Promise<void>;
@@ -77,6 +78,14 @@ export function createPresenceStore(redis: Redis | Cluster): PresenceStore {
   }
 
   return {
+    async claimReply(conversationId, agentId) {
+      const key = replyClaimKey(conversationId);
+      const won = await redis.set(key, agentId, 'PX', REPLY_CLAIM_HOLD_MS, 'NX');
+      return won === 'OK' ? agentId : ((await redis.get(key)) ?? agentId);
+    },
+    async peekReplyClaim(conversationId) {
+      return redis.get(replyClaimKey(conversationId));
+    },
     async markTyping(conversationId, agentId) {
       await redis.set(typingKey(conversationId), agentId, 'PX', TYPING_HOLD_MS);
     },

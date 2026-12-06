@@ -1694,6 +1694,18 @@ export class GatewayDirectus {
   }
 
   /** Current status of a conversation (used to detect close/resolve for CSAT). */
+  /** The assigned agent: null = nobody, undefined = no such conversation. */
+  async getConversationOwner(conversationId: string): Promise<string | null | undefined> {
+    const rows = (await this.client.request(
+      readItems('conversations', {
+        filter: { id: { _eq: conversationId } },
+        fields: ['assigned_agent'],
+        limit: 1,
+      }),
+    )) as Array<{ assigned_agent: string | null }>;
+    return rows[0] ? (rows[0].assigned_agent ?? null) : undefined;
+  }
+
   async getConversationStatus(conversationId: string): Promise<string | null> {
     const rows = (await this.client.request(
       readItems('conversations', {
