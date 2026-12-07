@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { shouldOfferWhatsAppNudge } from '../src/features/conversation/PushUnreachableNotice.js';
+import {
+  shouldOfferWhatsAppNudge,
+  whatsAppNudgeText,
+} from '../src/features/conversation/PushUnreachableNotice.js';
 
 /**
  * WHEN TO OFFER A WHATSAPP NUDGE (EMA-11).
@@ -86,8 +89,11 @@ const SRC = readFileSync(
 );
 
 describe('what the nudge says and does', () => {
-  it('tells the customer to reply in the app', () => {
-    expect(SRC).toMatch(/please open the app to read it and reply there/i);
+  /* Owner, 7 Dec 2026: "texting our pain to the customer on whatsapp isnt
+     professional". The message carries the agent's words, not our gap. */
+  it('never tells the customer about our notification problem', () => {
+    expect(SRC).not.toMatch(/please open the app to read it/i);
+    expect(SRC).not.toMatch(/We have sent you a message in the Yiji app/i);
   });
 
   it('opens wa.me with the message pre-drafted', () => {
@@ -127,5 +133,75 @@ describe('the conversation query', () => {
   it('types them on the conversation', () => {
     expect(API).toMatch(/push_unreachable_at\?: string \| null/);
     expect(API).toMatch(/initiated_by\?: 'customer' \| 'agent' \| null/);
+  });
+});
+
+describe('the WhatsApp message carries what the agent wrote (owner, 7 Dec 2026)', () => {
+  const G = 'Hello, this is Yiji Customer Care.';
+  const C = 'You can reply here or in the Yiji app.';
+
+  it('wraps the agent reply in the greeting and the closing line', () => {
+    const text = whatsAppNudgeText(
+      [{ sender_type: 'agent', content: 'Your refund was approved.', sender_user: 'u1' }],
+      G,
+      C,
+    );
+    expect(text).toBe(`${G}
+
+Your refund was approved.
+
+${C}`);
+  });
+
+  it('takes every agent reply since the customer last wrote, in order', () => {
+    const text = whatsAppNudgeText(
+      [
+        { sender_type: 'agent', content: 'old answer', sender_user: 'u1' },
+        { sender_type: 'customer', content: 'thanks' },
+        { sender_type: 'agent', content: 'first', sender_user: 'u1' },
+        { sender_type: 'agent', content: 'second', sender_user: 'u2' },
+      ],
+      G,
+      C,
+    );
+    expect(text).toBe(`${G}
+
+first
+
+second
+
+${C}`);
+  });
+
+  it('leaves out the automatic welcome, internal notes and empty messages', () => {
+    const text = whatsAppNudgeText(
+      [
+        { sender_type: 'agent', content: 'Welcome to Yiji!', sender_user: null },
+        {
+          sender_type: 'agent',
+          content: 'note for the team',
+          sender_user: 'u1',
+          is_internal_note: true,
+        },
+        { sender_type: 'agent', content: '   ', sender_user: 'u1' },
+        { sender_type: 'agent', content: 'The real answer', sender_user: 'u1' },
+      ],
+      G,
+      C,
+    );
+    expect(text).toBe(`${G}
+
+The real answer
+
+${C}`);
+  });
+
+  it('still reads well when the agent has written nothing yet', () => {
+    expect(whatsAppNudgeText([], G, C)).toBe(`${G}
+
+${C}`);
+    expect(whatsAppNudgeText(undefined, G, C)).toBe(`${G}
+
+${C}`);
   });
 });

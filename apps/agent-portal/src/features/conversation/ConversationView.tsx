@@ -1656,6 +1656,7 @@ export function ConversationView({
                 initiatedBy={c?.initiated_by}
                 phone={c?.contact?.phone}
                 name={c?.contact?.name}
+                messages={threadMessages}
               />
             )}
             {/* Ready-made replies, directly above the box — the operations portal
