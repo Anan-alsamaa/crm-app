@@ -40,9 +40,48 @@ export interface PushUnreachableNoticeProps {
   initiatedBy: 'customer' | 'agent' | null | undefined;
   /** The customer's number, in whatever shape it is stored. */
   phone: string | null | undefined;
-  /** Their name, for the drafted message. */
+  /** Their name (kept for callers; the message no longer uses it). */
   name?: string | null;
+  /** The thread, so the WhatsApp message can carry what the agent wrote. */
+  messages?: NudgeMessage[];
   className?: string;
+}
+
+export interface NudgeMessage {
+  sender_type: string;
+  content?: string | null;
+  is_internal_note?: boolean | null;
+  /** null = the automatic welcome, which is not the agent's words. */
+  sender_user?: unknown;
+}
+
+/**
+ * THE AGENT'S OWN WORDS, NOT OUR PROBLEM (owner, 7 Dec 2026: "texting our pain
+ * to the customer on whatsapp isnt professional").
+ *
+ * The WhatsApp message used to say "we sent you a message in the app, open the
+ * app" - telling the customer about our notification gap. It now carries what
+ * the agent actually wrote: every agent reply since the customer's last
+ * message, in order, between a greeting and "you can reply here or in the Yiji
+ * app". The automatic welcome, internal notes and attachment-only messages are
+ * left out. The agent can still edit it in WhatsApp before sending.
+ */
+export function whatsAppNudgeText(
+  messages: NudgeMessage[] | undefined,
+  greeting: string,
+  closing: string,
+): string {
+  const thread = (messages ?? []).filter((m) => !m.is_internal_note);
+  let lastCustomer = -1;
+  thread.forEach((m, i) => {
+    if (m.sender_type === 'customer') lastCustomer = i;
+  });
+  const replies = thread
+    .slice(lastCustomer + 1)
+    .filter((m) => m.sender_type === 'agent' && m.sender_user !== null)
+    .map((m) => (m.content ?? '').trim())
+    .filter(Boolean);
+  return [greeting, ...replies, closing].join('\n\n');
 }
 
 /**
@@ -74,7 +113,7 @@ export function PushUnreachableNotice({
   pushUnreachableAt,
   initiatedBy,
   phone,
-  name,
+  messages,
   className,
 }: PushUnreachableNoticeProps) {
   const { t } = useTranslation();
@@ -82,19 +121,18 @@ export function PushUnreachableNotice({
   if (!shouldOfferWhatsAppNudge({ pushUnreachableAt, initiatedBy, phone })) return null;
 
   const number = saudiWaNumber(phone);
-  /*
-   * THE MESSAGE SAYS "REPLY IN THE APP".
-   *
-   * This is the whole design in one sentence. A nudge that reads like an
-   * invitation to chat here would move the conversation to WhatsApp, where the
-   * CRM cannot see it, cannot measure first response and cannot report on it.
-   */
-  const message = String(
-    t('conversation.pushFallback.message', {
-      name: name?.trim() || '',
-      defaultValue:
-        'Hello, this is Yiji customer care. We have sent you a message in the Yiji app — please open the app to read it and reply there.',
-    }),
+  const message = whatsAppNudgeText(
+    messages,
+    String(
+      t('conversation.pushFallback.greeting', {
+        defaultValue: 'Hello, this is Yiji Customer Care.',
+      }),
+    ),
+    String(
+      t('conversation.pushFallback.closing', {
+        defaultValue: 'You can reply here or in the Yiji app.',
+      }),
+    ),
   );
   const href = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 
