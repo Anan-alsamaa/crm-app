@@ -509,6 +509,9 @@ export function RolesPage() {
     delete_restaurants: t('roles.p.deleteRestaurants', {
       defaultValue: 'Delete restaurants (stores and brands)',
     }),
+    manage_stores: t('roles.p.manageStores', {
+      defaultValue: 'Manage stores only (add and edit; no brands, no delete)',
+    }),
     manage_teams: t('roles.p.manageTeams', { defaultValue: 'Manage teams' }),
     edit_yiji_branch_id: t('roles.p.editYijiBranchId', {
       defaultValue: "Edit a branch's Yiji restaurant ID and SaraPOS ID",
