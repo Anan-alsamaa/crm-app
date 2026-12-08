@@ -184,6 +184,12 @@ export const OWNER_PRIVILEGES = [
   // ── administration ──────────────────────────────────────────────────────
   'delete_users',
   'delete_restaurants',
+  /**
+   * Read, add and edit restaurants (stores) WITHOUT brands and without delete
+   * (owner, 2026-12-08: the WeCare Supervisor). `manage_restaurants` bundles
+   * brands with stores; this is the stores half only.
+   */
+  'manage_stores',
   'manage_teams',
   'edit_yiji_branch_id',
   'manage_store_notifications',
@@ -359,6 +365,9 @@ export const OWNER_PRIVILEGE_DEFAULTS: Record<
   // Deleting a store or brand was part of manage_restaurants; split out so the
   // CEO can manage restaurants without Delete (owner, 2026-10-15).
   delete_restaurants: holds('manage_restaurants'),
+  // Stores without brands (owner, 2026-12-08): nobody until ticked. Holders of
+  // manage_restaurants already reach the Stores page through that.
+  manage_stores: never,
   manage_teams: holds('manage_users'),
   edit_yiji_branch_id: never, // was the Administrator only
   manage_store_notifications: holds('manage_restaurants'),
@@ -465,6 +474,7 @@ export const PRIVILEGE_GROUP: Record<Privilege, PrivilegeGroup> = {
   view_coupon_approvals: 'coupons',
   delete_users: 'admin',
   delete_restaurants: 'admin',
+  manage_stores: 'admin',
   manage_teams: 'admin',
   edit_yiji_branch_id: 'admin',
   manage_store_notifications: 'admin',
@@ -516,6 +526,7 @@ export const ADMIN_PORTAL_PRIVILEGES: readonly Privilege[] = [
   'schedule_reports',
   'manage_lists',
   'manage_restaurants',
+  'manage_stores',
   'manage_users',
   'manage_sla',
   'manage_roles',
@@ -649,6 +660,7 @@ export const PRIVILEGE_PORTAL: Record<Privilege, PrivilegePortal> = {
   view_coupon_approvals: 'admin',
   delete_users: 'admin',
   delete_restaurants: 'admin',
+  manage_stores: 'admin',
   manage_teams: 'admin',
   edit_yiji_branch_id: 'admin',
   manage_store_notifications: 'admin',
