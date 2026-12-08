@@ -454,7 +454,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           to: '/stores',
           label: t('nav.stores', { defaultValue: 'Stores' }),
           icon: StoreIcon,
-          requires: 'manage_restaurants' as const,
+          requiresAny: STORE_PRIVILEGES,
         },
         {
           to: '/store-notifications',
@@ -671,6 +671,13 @@ function Shell({ children }: { children: React.ReactNode }) {
 const COMPENSATION_PATH = '/reports/agent-kpi/compensation';
 
 /** Any one of these opens the Agent KPI section (each tab checks its own). */
+/**
+ * The Stores page opens for the whole restaurants privilege OR the stores-only
+ * one (owner, 2026-12-08: the WeCare Supervisor adds and edits restaurants but
+ * never sees Brands). Brands still need `manage_restaurants`.
+ */
+const STORE_PRIVILEGES = ['manage_restaurants', 'manage_stores'] as const;
+
 const AGENT_KPI_PRIVILEGES = [
   'view_agent_reports',
   'view_sla_report',
@@ -819,7 +826,7 @@ export function App() {
           <Route
             path="/stores"
             element={
-              <ProtectedRoute requires="manage_restaurants">
+              <ProtectedRoute requiresAny={STORE_PRIVILEGES}>
                 <Shell>
                   <StoresPage />
                 </Shell>

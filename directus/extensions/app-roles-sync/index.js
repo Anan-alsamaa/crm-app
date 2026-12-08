@@ -291,6 +291,7 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     view_coupon_approvals: holds('approve_coupons'),
     delete_users: nameIn('administrator', 'wecare admin'),
     delete_restaurants: holds('manage_restaurants'),
+    manage_stores: never,
     manage_teams: holds('manage_users'),
     edit_yiji_branch_id: never,
     manage_store_notifications: holds('manage_restaurants'),
@@ -789,6 +790,15 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     // Split from manage_restaurants (owner, 2026-10-15): the CEO manages
     // restaurants without Delete.
     delete_restaurants: [g('brands', 'delete'), g('stores', 'delete')],
+    // Stores without brands (owner, 2026-12-08: the WeCare Supervisor reads,
+    // adds and edits restaurants, never deletes them and never touches a
+    // brand). Brands stay readable for everyone through BASELINE - a store
+    // shows its brand and the form picks an existing one.
+    manage_stores: [
+      g('stores', 'read'),
+      g('stores', 'create', {}, STORE_FIELDS_NO_YIJI_ID),
+      g('stores', 'update', {}, STORE_FIELDS_NO_YIJI_ID),
+    ],
     manage_teams: [...crud('teams')],
     // The SaraPOS outlet id rides on the same switch: both are join keys to an
     // outside system, and a wrong one silently misroutes rather than errors.
