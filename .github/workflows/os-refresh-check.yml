@@ -201,4 +201,5 @@ jobs:
           done < <(grep '=' /tmp/before.native.txt)
           grep -q '=ok' /tmp/after.native.txt || { echo "::error::no import/native check passed after"; cat /tmp/after.native.txt; fail=1; }
 
+          echo "===== REPORT ====="; cat "$GITHUB_STEP_SUMMARY"
           exit $fail
