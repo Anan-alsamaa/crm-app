@@ -15,7 +15,7 @@ FROM node:20-alpine AS base
 # (installed from a tarball, not apk) or any npm package. Bump OS_REFRESH to
 # force the next refresh past the cache.
 ARG OS_REFRESH=2026-12-08
-RUN echo "os-refresh ${OS_REFRESH}" && apk upgrade --no-cache \n    && corepack enable && apk add --no-cache tini
+RUN echo "os-refresh ${OS_REFRESH}" && apk upgrade --no-cache && corepack enable && apk add --no-cache tini
 WORKDIR /app
 
 # ---- production dependencies (cached on manifests + lockfile) ----
