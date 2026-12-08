@@ -1,0 +1,204 @@
+name: OS refresh check
+
+# Proves an Alpine OS-package refresh changes ONLY the OS packages.
+# For each image it builds BEFORE (the base branch's Dockerfile) and AFTER
+# (this PR's Dockerfile) side by side on the runner. Nothing is pushed to ECR,
+# no AWS credentials are used and nothing is deployed.
+#
+# Fails if:
+#   - an image is not on Alpine 3.23, or apk points at anything but v3.23 repos
+#   - Node (version, bundled OpenSSL, bundled zlib) differs before/after
+#   - the application files (node_modules, source, extensions, snapshot) differ
+#   - an apk package is added or removed (an upgrade must only change versions)
+#   - openssl / zlib / musl / busybox are below the patched versions
+#   - a native module or package import works BEFORE but not AFTER
+
+on:
+  pull_request:
+    paths:
+      - 'services/*/Dockerfile'
+      - 'directus/Dockerfile'
+      - 'directus/bootstrap/Dockerfile'
+      - '.github/workflows/os-refresh-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: os-refresh-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: directus, dockerfile: directus/Dockerfile, appdir: /directus, kind: directus }
+          - {
+              name: socket-gateway,
+              dockerfile: services/socket-gateway/Dockerfile,
+              appdir: /app,
+              kind: service,
+            }
+          - { name: workers, dockerfile: services/workers/Dockerfile, appdir: /app, kind: service }
+          - {
+              name: ai-gateway,
+              dockerfile: services/ai-gateway/Dockerfile,
+              appdir: /app,
+              kind: service,
+            }
+          - {
+              name: bootstrap,
+              dockerfile: directus/bootstrap/Dockerfile,
+              appdir: /app,
+              kind: service,
+            }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Build BEFORE and AFTER images (local only, no push)
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+          DF: ${{ matrix.dockerfile }}
+        run: |
+          set -eu
+          git show "origin/${BASE}:${DF}" > /tmp/before.Dockerfile
+          docker build -q -f /tmp/before.Dockerfile -t before .
+          docker build -q -f "$DF" -t after .
+
+      - name: Inspect both images
+        env:
+          APPDIR: ${{ matrix.appdir }}
+        run: |
+          set -eu
+          cat > /tmp/inspect.sh <<'EOF'
+          set -eu
+          echo "release=$(cat /etc/alpine-release)"
+          grep -v '^\s*#' /etc/apk/repositories | grep . | sed 's/^/repo=/'
+          echo "node=$(node -v)"
+          echo "node_openssl=$(node -p process.versions.openssl)"
+          echo "node_zlib=$(node -p process.versions.zlib)"
+          apk info -v 2>/dev/null | sort | sed 's/^/pkg=/'
+          cd "$APPDIR"
+          # .modules.yaml holds pnpm's install timestamp, so it differs on every install.
+          find . -type f -not -path './uploads/*' -not -name .modules.yaml -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > /out/files.txt
+          echo "app_files=$(wc -l < /out/files.txt)"
+          echo "app_hash=$(sha256sum < /out/files.txt | cut -c1-64)"
+          EOF
+          for img in before after; do
+            mkdir -p "/tmp/$img-out"
+            timeout 600 docker run --rm --user root -e APPDIR -v "/tmp/$img-out:/out" --entrypoint sh "$img" -c "$(cat /tmp/inspect.sh)" > "/tmp/$img.txt"
+          done
+
+      - name: Native modules and package imports
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -u
+          if [ "$KIND" = directus ]; then
+            cat > /tmp/native.sh <<'EOF'
+          cd /directus
+          node -e '
+            const { execSync } = require("child_process");
+            const find = (n) => execSync(`find /directus/node_modules -type d -name ${n} -path "*/node_modules/*" | head -1`).toString().trim();
+            (async () => {
+              const out = {};
+              try { const a = require(find("argon2")); const h = await a.hash("x"); out.argon2 = (await a.verify(h, "x")) ? "ok" : "FAIL"; } catch (e) { out.argon2 = "FAIL " + e.message; }
+              try { const s = require(find("sharp")); const b = await s({ create: { width: 8, height: 8, channels: 3, background: "#4B3BD5" } }).png().toBuffer(); const r = await s(b).resize(4).toBuffer(); out.sharp = r.length > 0 ? "ok" : "FAIL"; } catch (e) { out.sharp = "FAIL " + e.message; }
+              try { const ivm = require(find("isolated-vm")); const iso = new ivm.Isolate({ memoryLimit: 16 }); const ctx = iso.createContextSync(); out["isolated-vm"] = ctx.evalSync("1+1") === 2 ? "ok" : "FAIL"; } catch (e) { out["isolated-vm"] = "FAIL " + e.message; }
+              for (const [k, v] of Object.entries(out)) console.log(`${k}=${v}`);
+            })();'
+          EOF
+          else
+            cat > /tmp/native.sh <<'EOF'
+          # Runs in the image's own WORKDIR (the service folder).
+          cat > /tmp/imports.mts <<'TS'
+          import { readFileSync } from 'node:fs';
+          const deps = Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies ?? {});
+          for (const d of deps.sort()) {
+            try { await import(d); console.log(`${d}=ok`); } catch (e) { console.log(`${d}=FAIL ${(e as Error).message.split('\n')[0]}`); }
+          }
+          process.exit(0);
+          TS
+          cp /tmp/imports.mts ./.imports-check.mts
+          node_modules/.bin/tsx ./.imports-check.mts
+          EOF
+          fi
+          for img in before after; do
+            timeout 300 docker run --rm --user root --entrypoint sh "$img" -c "$(cat /tmp/native.sh)" > "/tmp/$img.native.txt" 2>&1 || true
+          done
+
+      - name: Compare and decide
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          set -u
+          fail=0
+          v() { grep "^$1=" "/tmp/$2.txt" | cut -d= -f2-; }
+          {
+            echo "### $NAME"
+            echo
+            echo "| check | before | after |"
+            echo "|---|---|---|"
+            for k in release node node_openssl node_zlib app_files app_hash; do
+              echo "| $k | $(v $k before) | $(v $k after) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Alpine 3.23 only, before and after.
+          for img in before after; do
+            case "$(v release $img)" in 3.23.*) ;; *) echo "::error::$img is not Alpine 3.23"; fail=1;; esac
+            if grep '^repo=' "/tmp/$img.txt" | grep -v '/v3\.23/' | grep -q .; then
+              echo "::error::$img has a non-3.23 apk repository:"; grep '^repo=' "/tmp/$img.txt"; fail=1
+            fi
+          done
+
+          # Node and application files must be identical.
+          for k in node node_openssl node_zlib app_files app_hash; do
+            if [ "$(v $k before)" != "$(v $k after)" ]; then echo "::error::$k changed: $(v $k before) -> $(v $k after)"; fail=1; fi
+          done
+          if [ "$(v app_hash before)" != "$(v app_hash after)" ]; then
+            echo "First differing application files:"; diff /tmp/before-out/files.txt /tmp/after-out/files.txt | head -20
+          fi
+
+          # apk: same package NAMES, only versions may change.
+          names() { grep '^pkg=' "/tmp/$1.txt" | cut -d= -f2- | sed -E 's/-[0-9][^-]*-r[0-9]+$//' | sort; }
+          if ! diff <(names before) <(names after) > /tmp/names.diff; then
+            echo "::error::apk packages were added or removed:"; cat /tmp/names.diff; fail=1
+          fi
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "Upgraded apk packages:" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          diff <(grep '^pkg=' /tmp/before.txt | cut -d= -f2-) <(grep '^pkg=' /tmp/after.txt | cut -d= -f2-) | grep '^[<>]' >> "$GITHUB_STEP_SUMMARY" || echo "(none)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+          # Patched versions (Alpine 3.23 security database).
+          need() { # package minimum
+            cur=$(grep "^pkg=$1-[0-9]" /tmp/after.txt | head -1 | cut -d= -f2- | sed "s/^$1-//")
+            [ -z "$cur" ] && return 0
+            r=$(docker run --rm --entrypoint apk after version -t "$cur" "$2")
+            if [ "$r" = "<" ]; then echo "::error::$1 $cur is below the patched $2"; fail=1; else echo "$1 $cur >= $2"; fi
+          }
+          need libcrypto3 3.5.10-r0; need libssl3 3.5.10-r0; need zlib 1.4-r0
+          need musl 1.2.5-r24; need busybox 1.37.0-r31
+
+          # Native modules / imports: nothing that worked before may fail after.
+          {
+            echo; echo "Native modules / imports (after):"; echo '```'; cat /tmp/after.native.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r line; do
+            k=${line%%=*}
+            if [ "${line#*=}" = ok ] && ! grep -qx "$k=ok" /tmp/after.native.txt; then
+              echo "::error::$k worked before but not after: $(grep "^$k=" /tmp/after.native.txt)"; fail=1
+            fi
+          done < <(grep '=' /tmp/before.native.txt)
+          grep -q '=ok' /tmp/after.native.txt || { echo "::error::no import/native check passed after"; cat /tmp/after.native.txt; fail=1; }
+
+          exit $fail
