@@ -116,6 +116,9 @@ export function StoresPage() {
   const canExport = can('export_data');
   // Delete is its own switch (owner, 2026-10-15): not for the CEO.
   const canDelete = can('delete_restaurants');
+  // Brands belong to manage_restaurants. A stores-only holder (manage_stores,
+  // owner 2026-12-08) imports branches of EXISTING brands only.
+  const canManageBrands = can('manage_restaurants');
   const stores = useStores();
   const brands = useBrands();
   /* MV-1: read-only Vendor column, from its own query (see the hook). */
@@ -235,9 +238,15 @@ export function StoresPage() {
       // (possibly stale) cache thinks are missing — it re-reads and skips the
       // ones that already exist. Filtering here as well would only decide from
       // older data than the hook has.
-      const brandResult = await bulkBrands.mutateAsync(
-        wanted.map((code) => ({ code: code.trim(), name: code.trim(), status: 'active' as const })),
-      );
+      const brandResult = canManageBrands
+        ? await bulkBrands.mutateAsync(
+            wanted.map((code) => ({
+              code: code.trim(),
+              name: code.trim(),
+              status: 'active' as const,
+            })),
+          )
+        : { added: 0 };
       // Refresh when brands were created OR when this cache simply does not
       // know a brand the sheet needs. "Already present" means the row exists in
       // Directus, NOT that its id is in this cache — and without the id the
@@ -248,9 +257,14 @@ export function StoresPage() {
         const refreshed = await brands.refetch();
         for (const b of refreshed.data ?? []) brandIdByKey.set(b.code.trim().toLowerCase(), b.id);
       }
+      // Without brand rights a row naming an unknown brand cannot be fixed here:
+      // skip it and say so, rather than import a brandless branch.
+      const brandKnown = (r: (typeof parsed.rows)[number]) =>
+        canManageBrands || !r.brandCode || brandIdByKey.has(r.brandCode.trim().toLowerCase());
+      const unknownBrandRows = parsed.rows.filter((r) => !brandKnown(r)).length;
 
       const storeResult = await bulkStores.mutateAsync(
-        parsed.rows.map((r) => ({
+        parsed.rows.filter(brandKnown).map((r) => ({
           code: r.code,
           name: r.name,
           city: r.city,
@@ -288,6 +302,13 @@ export function StoresPage() {
       if (brandResult.added)
         bits.push(
           t('stores.importBrands', { defaultValue: '{{n}} brands created', n: brandResult.added }),
+        );
+      if (unknownBrandRows)
+        bits.push(
+          t('stores.importUnknownBrand', {
+            defaultValue: '{{n}} rows skipped (brand not found - ask an admin to add it)',
+            n: unknownBrandRows,
+          }),
         );
       if (parsed.skipped.length)
         bits.push(
