@@ -41,6 +41,15 @@ FROM directus/directus:11
 # which looks identical to not having copied them at all.
 USER root
 
+# OS SECURITY REFRESH (Dec 2026): directus/directus:11 (11.17.4) stopped receiving rebuilds in
+# April, and the build cache kept those April OS packages in every release.
+# `apk upgrade` pulls the current Alpine 3.23 patch builds (openssl, zlib,
+# musl, busybox...) from the same 3.23 repositories. It does not touch Node
+# (installed from a tarball, not apk) or any npm package. Bump OS_REFRESH to
+# force the next refresh past the cache.
+ARG OS_REFRESH=2026-12-08
+RUN echo "os-refresh ${OS_REFRESH}" && apk upgrade --no-cache
+
 # Each extension keeps its own directory name: Directus discovers extensions by
 # scanning EXTENSIONS_PATH for directories whose package.json carries a
 # `directus:extension` block. Flattening them would break discovery.

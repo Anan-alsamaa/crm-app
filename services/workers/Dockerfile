@@ -8,7 +8,14 @@
 #                deliberately NOT bundled so OTel auto-instrumentation keeps working).
 #   runner     — minimal final image: prod node_modules + source, non-root.
 FROM node:20-alpine AS base
-RUN corepack enable && apk add --no-cache tini
+# OS SECURITY REFRESH (Dec 2026): node:20-alpine stopped receiving rebuilds in
+# April, and the build cache kept those April OS packages in every release.
+# `apk upgrade` pulls the current Alpine 3.23 patch builds (openssl, zlib,
+# musl, busybox...) from the same 3.23 repositories. It does not touch Node
+# (installed from a tarball, not apk) or any npm package. Bump OS_REFRESH to
+# force the next refresh past the cache.
+ARG OS_REFRESH=2026-12-08
+RUN echo "os-refresh ${OS_REFRESH}" && apk upgrade --no-cache && corepack enable && apk add --no-cache tini
 WORKDIR /app
 
 # ---- production dependencies (cached on manifests + lockfile) ----
