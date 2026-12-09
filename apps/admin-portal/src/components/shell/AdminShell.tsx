@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppShell, MetricMotionProvider, useIsDesktop, type AppShellRailContext } from '@yiji/ui';
+import { BRAND } from '../../lib/brand';
 
 /*
  * THE ADMIN SHELL (Rapport skin, owner 2026-10-22).
@@ -100,12 +101,12 @@ export function AdminShell({
           {/* A size up (owner, 2026-10-22). */}
           <div className="flex shrink-0 items-center gap-3">
             {/* The artwork's corners are already cut; no rounding on the img. */}
-            <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-12 w-12 shrink-0" />
+            <img src={BRAND.icon} alt={BRAND.productName} className="h-12 w-12 shrink-0" />
             <span
               aria-hidden
               className="hidden text-[1.375rem] font-bold tracking-[-0.02em] text-foreground 2xl:inline"
             >
-              Sara CRM
+              {BRAND.productName}
             </span>
           </div>
           {/* The nav stays centred; the environment badge sits ABOVE it in the

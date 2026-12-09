@@ -38,6 +38,7 @@ import { NewMessageSound } from './components/NewMessageSound.js';
 import { ChatAlerts } from './components/ChatAlerts.js';
 import { receivesChatAlerts } from './lib/chat-alerts.js';
 import { AgentWhatsNew } from './features/whats-new/WhatsNew.js';
+import { BRAND } from './lib/brand';
 
 // Route pages are code-split so the initial bundle stays lean; each loads on
 // first navigation behind the shared Suspense fallback below.
@@ -138,10 +139,10 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
         {/* The tile NAMES the product, so nothing beside it repeats it. What
             stays is which portal you are in, which the logo cannot tell you. */}
         {isCollapsed ? (
-          <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-8 w-8 shrink-0 rounded-lg" />
+          <img src={BRAND.icon} alt={BRAND.productName} className="h-8 w-8 shrink-0 rounded-lg" />
         ) : (
           <div className="flex min-w-0 items-center gap-2.5 leading-tight">
-            <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-9 w-9 shrink-0 rounded-lg" />
+            <img src={BRAND.icon} alt={BRAND.productName} className="h-9 w-9 shrink-0 rounded-lg" />
             <div className="min-w-0 truncate text-2xs text-rail-foreground/75">
               {t('app.workspace', { defaultValue: 'User workspace' })}
             </div>
@@ -319,8 +320,8 @@ function MobileBrand() {
      * pixels rather than taking any.
      */
     <img
-      src="/sara-crm-icon.svg"
-      alt="Sara CRM"
+      src={BRAND.icon}
+      alt={BRAND.productName}
       /* No `rounded-*`: the artwork's corners are already cut and its radius is
          transparent, so rounding the element clips them a second time.
          44px (2026-10-22): the phone header is 56px, and the 64px tile hung

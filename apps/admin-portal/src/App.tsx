@@ -136,6 +136,7 @@ import { navItemAllowed, type NavSection } from './nav.js';
 import { ADMIN_KPI_PATH, AdminKpiGate, adminKpiNavItem } from './features/admin-kpi/route.js';
 import { DASHBOARD_PRIVILEGES, type Privilege } from './lib/privileges.js';
 import { ReportGroupTabs } from './components/ReportGroupTabs.js';
+import { BRAND } from './lib/brand';
 
 /* Colorful nav: each item's icon sits in its own vivid tinted tile that pops
  * against the dark navy rail. */
@@ -165,10 +166,10 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
         {/* The tile NAMES the product, so nothing beside it repeats it. What
             stays is which portal you are in, which the logo cannot tell you. */}
         {isCollapsed ? (
-          <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-8 w-8 shrink-0 rounded-lg" />
+          <img src={BRAND.icon} alt={BRAND.productName} className="h-8 w-8 shrink-0 rounded-lg" />
         ) : (
           <div className="flex min-w-0 items-center gap-2.5 leading-tight">
-            <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-9 w-9 shrink-0 rounded-lg" />
+            <img src={BRAND.icon} alt={BRAND.productName} className="h-9 w-9 shrink-0 rounded-lg" />
             <div className="min-w-0 truncate text-2xs text-rail-foreground/75">
               {t('app.console', { defaultValue: 'Admin console' })}
             </div>
@@ -306,8 +307,8 @@ function MobileBrand() {
      * was when it sat in the 80px desktop masthead (where it overflowed).
      */
     <img
-      src="/sara-crm-icon.svg"
-      alt="Sara CRM"
+      src={BRAND.icon}
+      alt={BRAND.productName}
       /* No `rounded-*`: the artwork's corners are already cut and its radius is
          transparent, so rounding the element clips them a second time. */
       className="h-10 w-10 shrink-0"

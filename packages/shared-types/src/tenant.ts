@@ -115,3 +115,39 @@ export function publicTenantSettings(t: TenantSettings) {
   };
 }
 export type PublicTenantSettings = ReturnType<typeof publicTenantSettings>;
+
+/** The public slice, as a browser may receive it (no status). */
+export const PublicTenantSettingsSchema = TenantSettingsSchema.pick({
+  id: true,
+  name: true,
+  directusUrl: true,
+  branding: true,
+  locale: true,
+  addons: true,
+});
+
+/**
+ * The client this browser page belongs to. Until hosting injects a client
+ * (`globalThis.__CRM_TENANT__`), every page is ours, exactly as today. An
+ * injected value that does not validate THROWS: a page must never quietly run
+ * as another client (or against our Directus) because its settings were bad.
+ */
+export function currentTenant(): PublicTenantSettings {
+  const injected = (globalThis as { __CRM_TENANT__?: unknown }).__CRM_TENANT__;
+  if (injected === undefined) return publicTenantSettings(ANAN_TENANT);
+  const parsed = PublicTenantSettingsSchema.safeParse(injected);
+  if (!parsed.success) throw new Error('Invalid client settings for this page');
+  return parsed.data;
+}
+
+/** Name and logo files to show. A client without its own logo gets our mark. */
+export function tenantBrand(t: PublicTenantSettings = currentTenant()) {
+  const custom = t.branding.logoFileId
+    ? `${t.directusUrl.replace(/\/$/, '')}/assets/${encodeURIComponent(t.branding.logoFileId)}`
+    : null;
+  return {
+    productName: t.branding.productName,
+    icon: custom ?? '/sara-crm-icon.svg',
+    lockup: custom ?? '/sara-crm-lockup.svg',
+  };
+}

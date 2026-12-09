@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   ANAN_TENANT,
+  currentTenant,
+  tenantBrand,
   TenantSettingsSchema,
   hasAddon,
   publicTenantSettings,
@@ -127,5 +129,39 @@ describe('publicTenantSettings (what a browser may see)', () => {
       'locale',
       'name',
     ]);
+  });
+});
+
+describe('currentTenant / tenantBrand (browser)', () => {
+  const g = globalThis as { __CRM_TENANT__?: unknown };
+  afterEach(() => {
+    delete g.__CRM_TENANT__;
+  });
+
+  it('with nothing injected, the page is ours: Sara CRM name and logo, exactly as today', () => {
+    expect(currentTenant().id).toBe('anan');
+    expect(tenantBrand()).toEqual({
+      productName: 'Sara CRM',
+      icon: '/sara-crm-icon.svg',
+      lockup: '/sara-crm-lockup.svg',
+    });
+  });
+
+  it('uses an injected client and its own logo from its own Directus', () => {
+    g.__CRM_TENANT__ = {
+      ...publicTenantSettings(clientB),
+      branding: { ...clientB.branding, logoFileId: 'abc-123' },
+    };
+    expect(currentTenant().id).toBe('client-b');
+    expect(tenantBrand()).toEqual({
+      productName: 'B Care',
+      icon: 'https://api.client-b.com/assets/abc-123',
+      lockup: 'https://api.client-b.com/assets/abc-123',
+    });
+  });
+
+  it('refuses bad injected settings instead of running as us', () => {
+    g.__CRM_TENANT__ = { id: 'client-b' };
+    expect(() => currentTenant()).toThrow();
   });
 });

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, FormField, Input } from '@yiji/ui';
 import { useAuth } from '../lib/auth/AuthContext.js';
 import { LanguageToggle } from '../components/LanguageToggle.js';
+import { BRAND } from '../lib/brand';
 
 /**
  * FR-001 — reset completion page.
@@ -85,14 +86,14 @@ export function ResetPassword() {
       <div className="absolute start-6 top-5 z-10 flex items-center">
         {/* The supplied lockup. A real asset rather than the traced vector: the
             auth pages have room for the full artwork, so they show it. */}
-        <img src="/sara-crm-lockup.svg" alt="Sara CRM" className="h-8 w-auto" />
+        <img src={BRAND.lockup} alt={BRAND.productName} className="h-8 w-auto" />
       </div>
 
       <div className="relative z-10 w-full max-w-[420px] animate-fade-in">
         <div className="overflow-hidden rounded-2xl bg-card shadow-2xl shadow-black/40 ring-1 ring-foreground/[0.08]">
           <div className="overflow-hidden rounded-2xl bg-card">
             <div className="flex flex-col items-center gap-4 px-8 pb-2 pt-8 text-center">
-              <img src="/sara-crm-lockup.svg" alt="Sara CRM" className="h-12 w-auto" />
+              <img src={BRAND.lockup} alt={BRAND.productName} className="h-12 w-auto" />
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-bold text-display tracking-[-0.02em]">
                   {t('reset.title', { defaultValue: 'Choose a new password' })}
@@ -175,7 +176,7 @@ export function ResetPassword() {
       </div>
 
       <p className="absolute bottom-4 inset-x-0 z-10 text-center text-2xs text-muted-foreground">
-        © Sara CRM
+        © {BRAND.productName}
       </p>
     </div>
   );

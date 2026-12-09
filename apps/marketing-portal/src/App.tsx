@@ -30,6 +30,7 @@ import { ResetPassword, RESET_PASSWORD_PATH } from './pages/ResetPassword.js';
 import { navItemAllowed, type NavItem, type NavSection } from './nav.js';
 import { EngineProvider } from './engine/index.js';
 import type { Privilege } from './lib/privileges.js';
+import { BRAND } from './lib/brand';
 
 const OverviewPage = lazy(() =>
   import('./features/overview/OverviewPage.js').then((m) => ({ default: m.OverviewPage })),
@@ -276,10 +277,10 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
         {/* The tile NAMES the product, so nothing beside it repeats it. What
             stays is which portal you are in, which the logo cannot tell you. */}
         {isCollapsed ? (
-          <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-8 w-8 shrink-0 rounded-lg" />
+          <img src={BRAND.icon} alt={BRAND.productName} className="h-8 w-8 shrink-0 rounded-lg" />
         ) : (
           <div className="flex min-w-0 items-center gap-2.5 leading-tight">
-            <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-9 w-9 shrink-0 rounded-lg" />
+            <img src={BRAND.icon} alt={BRAND.productName} className="h-9 w-9 shrink-0 rounded-lg" />
             <div className="min-w-0 truncate text-2xs text-rail-foreground/75">
               {t('app.console', { defaultValue: 'Marketing portal' })}
             </div>
@@ -386,7 +387,7 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
 
 /** The mobile bar's brand: the logo tile alone, as in the admin portal. */
 function MobileBrand() {
-  return <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-10 w-10 shrink-0" />;
+  return <img src={BRAND.icon} alt={BRAND.productName} className="h-10 w-10 shrink-0" />;
 }
 
 function Shell({ children }: { children: ReactNode }) {

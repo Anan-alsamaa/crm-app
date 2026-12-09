@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppShell, MetricMotionProvider, useIsDesktop, type AppShellRailContext } from '@yiji/ui';
+import { BRAND } from '../../lib/brand';
 
 /*
  * THE AGENT SHELL (owner, 2026-10-22: the admin console's Rapport look, on the
@@ -102,12 +103,12 @@ export function AgentShell({
         >
           <div className="flex shrink-0 items-center gap-3">
             {/* The artwork's corners are already cut; no rounding on the img. */}
-            <img src="/sara-crm-icon.svg" alt="Sara CRM" className="h-11 w-11 shrink-0" />
+            <img src={BRAND.icon} alt={BRAND.productName} className="h-11 w-11 shrink-0" />
             <span
               aria-hidden
               className="hidden text-[1.3125rem] font-bold tracking-[-0.02em] text-foreground 2xl:inline"
             >
-              Sara CRM
+              {BRAND.productName}
             </span>
           </div>
           {/* `minmax(0,1fr)` so the column may shrink below the pills' natural

@@ -9,6 +9,7 @@ import { loginIdentity } from '@yiji/shared-types';
 import { useAuth } from '../lib/auth/AuthContext.js';
 import { LanguageToggle } from '../components/LanguageToggle.js';
 import { RESET_PASSWORD_PATH } from './ResetPassword.js';
+import { BRAND } from '../lib/brand';
 
 /**
  * Staff sign in with an EMPLOYEE ID, so this field is no longer an email.
@@ -171,7 +172,7 @@ export function Login() {
       <div className="absolute start-6 top-5 z-10 flex items-center">
         {/* The supplied lockup. A real asset rather than the traced vector: the
             auth pages have room for the full artwork, so they show it. */}
-        <img src="/sara-crm-lockup.svg" alt="Sara CRM" className="h-8 w-auto" />
+        <img src={BRAND.lockup} alt={BRAND.productName} className="h-8 w-auto" />
       </div>
 
       {/* Centered board card — elevated surface, hairline ring, deep shadow. */}
@@ -181,7 +182,7 @@ export function Login() {
             {/* Top brand panel inside the card — the logo sits in a tinted tile
                 chip, the board's icon-chip move at welcome scale. */}
             <div className="flex flex-col items-center gap-3 px-8 pb-2 pt-8 text-center">
-              <img src="/sara-crm-lockup.svg" alt="Sara CRM" className="h-12 w-auto" />
+              <img src={BRAND.lockup} alt={BRAND.productName} className="h-12 w-auto" />
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-bold text-display tracking-[-0.02em]">
                   {view === 'signin'
@@ -370,7 +371,7 @@ export function Login() {
                 <span className="text-border" aria-hidden>
                   ·
                 </span>
-                <span>Sara CRM · Admin</span>
+                <span>{BRAND.productName} · Admin</span>
               </div>
             </div>
           </div>
@@ -385,7 +386,7 @@ export function Login() {
       </div>
 
       <p className="absolute bottom-4 inset-x-0 z-10 text-center text-2xs text-muted-foreground">
-        © Sara CRM
+        © {BRAND.productName}
       </p>
 
       {/* Login sits outside the app shell, so it mounts its own toaster (used by
