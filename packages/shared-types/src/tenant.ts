@@ -151,3 +151,41 @@ export function tenantBrand(t: PublicTenantSettings = currentTenant()) {
     lockup: custom ?? '/sara-crm-lockup.svg',
   };
 }
+
+/** UTC offset of a zone at a moment, as `+03:00` (DST-aware). */
+export function zoneOffset(timeZone: string, at: Date): string {
+  const part = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    .formatToParts(at)
+    .find((p) => p.type === 'timeZoneName')?.value;
+  // "GMT+03:00"; the zone's own UTC is written plain "GMT".
+  const m = /^GMT([+-]\d{2}:\d{2})$/.exec(part ?? '');
+  return m ? m[1]! : '+00:00';
+}
+
+/**
+ * A local wall-clock time in a zone as an ISO stamp with its offset:
+ * ('2026-12-09', '08:00:00', 'Asia/Riyadh') -> '2026-12-09T08:00:00+03:00'.
+ */
+export function zonedIso(ymd: string, hms: string, timeZone: string): string {
+  const guess = Date.parse(`${ymd}T${hms}Z`);
+  const first = zoneOffset(timeZone, new Date(guess));
+  const sign = first.startsWith('-') ? -1 : 1;
+  const [h, mi] = first.slice(1).split(':').map(Number);
+  const local = guess - sign * ((h ?? 0) * 60 + (mi ?? 0)) * 60_000;
+  return `${ymd}T${hms}${zoneOffset(timeZone, new Date(local))}`;
+}
+
+/** The calendar day (YYYY-MM-DD) an instant falls on in a zone. */
+export function zonedDay(at: Date | string | number, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(at));
+}
+
+/** This page's client timezone (ours: Asia/Riyadh). */
+export function tenantTimeZone(): string {
+  return currentTenant().locale.timezone;
+}

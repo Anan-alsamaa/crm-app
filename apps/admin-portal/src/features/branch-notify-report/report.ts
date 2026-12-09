@@ -1,4 +1,4 @@
-import { BRANCH_MESSAGE_KIND } from '@yiji/shared-types';
+import { BRANCH_MESSAGE_KIND, tenantTimeZone } from '@yiji/shared-types';
 
 /**
  * AGENT KPI -> BRANCH NOTIFICATIONS (owner, 26 Nov 2026): everything sent to
@@ -185,14 +185,14 @@ export function matches(
   ].some((f) => (f ?? '').toLowerCase().includes(q));
 }
 
-/** A timestamp as Riyadh wall-clock, "26/11/2026 13:29" - the zone every report speaks. */
+/** A timestamp as the client's wall-clock (ours: Riyadh), "26/11/2026 13:29". */
 export function riyadhTime(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d
     .toLocaleString('en-GB', {
-      timeZone: 'Asia/Riyadh',
+      timeZone: tenantTimeZone(),
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

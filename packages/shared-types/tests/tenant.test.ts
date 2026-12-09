@@ -3,6 +3,9 @@ import {
   ANAN_TENANT,
   currentTenant,
   tenantBrand,
+  tenantTimeZone,
+  zonedDay,
+  zonedIso,
   TenantSettingsSchema,
   hasAddon,
   publicTenantSettings,
@@ -163,5 +166,38 @@ describe('currentTenant / tenantBrand (browser)', () => {
   it('refuses bad injected settings instead of running as us', () => {
     g.__CRM_TENANT__ = { id: 'client-b' };
     expect(() => currentTenant()).toThrow();
+  });
+});
+
+describe('timezone helpers', () => {
+  it('Riyadh gives exactly the +03:00 stamps the reports use today', () => {
+    expect(zonedIso('2026-12-09', '08:00:00', 'Asia/Riyadh')).toBe('2026-12-09T08:00:00+03:00');
+    expect(zonedIso('2026-12-10', '04:00:00', 'Asia/Riyadh')).toBe('2026-12-10T04:00:00+03:00');
+    expect(zonedIso('2026-12-09', '23:59:59', 'Asia/Riyadh')).toBe('2026-12-09T23:59:59+03:00');
+  });
+
+  it('other zones, including daylight saving', () => {
+    expect(zonedIso('2026-12-09', '08:00:00', 'Asia/Dubai')).toBe('2026-12-09T08:00:00+04:00');
+    expect(zonedIso('2026-01-15', '08:00:00', 'Europe/London')).toBe('2026-01-15T08:00:00+00:00');
+    expect(zonedIso('2026-07-15', '08:00:00', 'Europe/London')).toBe('2026-07-15T08:00:00+01:00');
+    expect(zonedIso('2026-07-15', '08:00:00', 'America/New_York')).toBe(
+      '2026-07-15T08:00:00-04:00',
+    );
+  });
+
+  it('the stamp means the stated local time', () => {
+    const iso = zonedIso('2026-07-15', '08:00:00', 'Europe/London');
+    expect(new Date(iso).toISOString()).toBe('2026-07-15T07:00:00.000Z');
+  });
+
+  it('zonedDay matches the old "+3h then take the date" Riyadh rule', () => {
+    for (const iso of ['2026-12-09T20:59:59Z', '2026-12-09T21:00:00Z', '2026-12-09T00:00:00Z']) {
+      const old = new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 10);
+      expect(zonedDay(iso, 'Asia/Riyadh')).toBe(old);
+    }
+  });
+
+  it('our page runs on Riyadh time', () => {
+    expect(tenantTimeZone()).toBe('Asia/Riyadh');
   });
 });

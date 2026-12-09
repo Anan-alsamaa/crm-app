@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { readItems } from '@directus/sdk';
-import { displayContactName, normaliseTicketStatus, type StoreSnapshot } from '@yiji/shared-types';
+import {
+  displayContactName,
+  normaliseTicketStatus,
+  tenantTimeZone,
+  zonedIso,
+  type StoreSnapshot,
+} from '@yiji/shared-types';
 import { splitLocalDateTime, type ComplaintReportRow } from '@yiji/reports';
 import { directus } from '../../lib/directus.js';
 
@@ -238,11 +244,11 @@ export function ticketBusinessWindow(from: string, to: string): { fromIso: strin
   const close = new Date(`${to}T00:00:00Z`);
   close.setUTCDate(close.getUTCDate() + 1);
   return {
-    /* RIYADH TIME, SAID OUT LOUD (2 Dec 2026). Without a zone Directus reads
+    /* CLIENT TIME, SAID OUT LOUD (2 Dec 2026; ours = Riyadh +03:00). Without a zone Directus reads
        the stamp as UTC, so 08:00 became 11:00 Riyadh and every report's day ran
        11:00-07:00 instead of 08:00-04:00. Verified on prod. */
-    fromIso: `${from}T08:00:00+03:00`,
-    toIso: `${close.toISOString().slice(0, 10)}T04:00:00+03:00`,
+    fromIso: zonedIso(from, '08:00:00', tenantTimeZone()),
+    toIso: zonedIso(close.toISOString().slice(0, 10), '04:00:00', tenantTimeZone()),
   };
 }
 

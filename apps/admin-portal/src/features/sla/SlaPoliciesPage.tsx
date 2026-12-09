@@ -33,6 +33,7 @@ import {
   policyGoverns,
   type Priority,
   type SlaBusinessHours,
+  tenantTimeZone,
 } from '@yiji/shared-types';
 import { directus } from '../../lib/directus.js';
 import { PAGE_BODY, PageHeader } from '../../components/shell/Page.js';
@@ -234,12 +235,15 @@ interface HoursState {
  * throws deep inside the worker's deadline maths, which lands as a dead sweep
  * rather than as "you spelled Asia/Riyadh wrong".
  */
-const TIMEZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Africa/Cairo', 'UTC'];
+// The client's own zone first (ours: Riyadh), then the common neighbours.
+const TIMEZONES = [
+  ...new Set([tenantTimeZone(), 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Africa/Cairo', 'UTC']),
+];
 
 /** Sun-Thu 09:00-17:00 — the Saudi working week, Friday and Saturday closed. */
 const DEFAULT_HOURS: HoursState = {
   mode: 'always',
-  timezone: 'Asia/Riyadh',
+  timezone: tenantTimeZone(),
   days: SLA_WEEKDAYS.map((_, i) => ({ on: i <= 4, open: '09:00', close: '17:00' })),
 };
 
@@ -247,7 +251,7 @@ function hoursFromPolicy(bh: SlaBusinessHours | null | undefined): HoursState {
   if (!bh) return { ...DEFAULT_HOURS, days: DEFAULT_HOURS.days.map((d) => ({ ...d })) };
   return {
     mode: 'business',
-    timezone: bh.timezone || 'Asia/Riyadh',
+    timezone: bh.timezone || tenantTimeZone(),
     days: SLA_WEEKDAYS.map((_, i) => {
       const w = bh.days?.[String(i)]?.[0];
       return w

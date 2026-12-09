@@ -42,14 +42,16 @@ import {
   loginNameFromIdentity,
   normalizeLoginName,
   staffFullName,
+  tenantTimeZone,
+  zonedDay,
+  zonedIso,
 } from '@yiji/shared-types';
 
-/** The last moment of a Riyadh calendar day, as an ISO instant. */
+/** The last moment of a calendar day in the client's zone (ours: Riyadh), as an ISO instant. */
 const endOfRiyadhDay = (yyyyMmDd: string): string =>
-  new Date(`${yyyyMmDd}T23:59:59+03:00`).toISOString();
-/** An ISO instant as the Riyadh calendar day it falls on. */
-const riyadhDay = (iso: string): string =>
-  new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 10);
+  new Date(zonedIso(yyyyMmDd, '23:59:59', tenantTimeZone())).toISOString();
+/** An ISO instant as the client's calendar day it falls on (ours: Riyadh). */
+const riyadhDay = (iso: string): string => zonedDay(iso, tenantTimeZone());
 import { useAuth } from '../../lib/auth/AuthContext.js';
 import { PAGE_BODY, PageHeader } from '../../components/shell/Page.js';
 import { SearchField } from '../../components/SearchField.js';
