@@ -70,7 +70,7 @@ describe('schema', () => {
   it('rejects an unknown timezone', () => {
     expect(() =>
       TenantSettingsSchema.parse({
-        id: 'x',
+        id: 'xy',
         name: 'x',
         hostnames: ['a.b'],
         directusUrl: 'https://a.b',
@@ -81,7 +81,12 @@ describe('schema', () => {
 
   it('rejects a client without any hostname (it could never be reached)', () => {
     expect(() =>
-      TenantSettingsSchema.parse({ id: 'x', name: 'x', hostnames: [], directusUrl: 'https://a.b' }),
+      TenantSettingsSchema.parse({
+        id: 'xy',
+        name: 'x',
+        hostnames: [],
+        directusUrl: 'https://a.b',
+      }),
     ).toThrow();
   });
 });
