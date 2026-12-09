@@ -35,6 +35,14 @@
 
 FROM directus/directus:11
 
+# CLIENT IP (Dec 2026): Directus 11 defaults IP_TRUST_PROXY to true, so it
+# believed a client-written X-Forwarded-For (proved on staging: a fake IP was
+# recorded on login). Requests reach Directus through exactly two proxies,
+# CloudFront -> ALB (the ALB only accepts CloudFront + our own services), so
+# trust those two hops and no more. Honest clients keep their real IP; a task
+# definition value, if ever set, still overrides this.
+ENV IP_TRUST_PROXY=2
+
 # The base image runs as UID 1000 (`node`) and Directus reads extensions at
 # start-up. Copy as root so ownership is right, then drop back — a COPY as the
 # unprivileged user can land unreadable files and Directus skips them SILENTLY,
