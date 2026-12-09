@@ -1,0 +1,117 @@
+/**
+ * Client (tenant) settings: the source of truth for who a client is and how the
+ * CRM behaves for them. See docs/MULTI-TENANT.md.
+ *
+ * One application serves every client; each client has its own database and
+ * Directus. Everything that used to be built in for us (Riyadh time, Saudi
+ * numbers, the Sara CRM name and indigo, Yiji/SaraPOS) is a setting here, and
+ * our own row (`anan`) reproduces today's behaviour exactly.
+ */
+import { z } from 'zod';
+
+export const TENANT_ADDONS = ['yiji', 'sarapos', 'marketing', 'ai'] as const;
+export type TenantAddon = (typeof TENANT_ADDONS)[number];
+
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Lowercase host, no port, no trailing dot. */
+export function normalizeHost(host: string | null | undefined): string {
+  return (host ?? '').trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+}
+
+export const TenantSettingsSchema = z.object({
+  /** Slug; also the queue and Redis key prefix, so it must stay short and safe. */
+  id: z.string().regex(/^[a-z][a-z0-9-]{1,31}$/),
+  name: z.string().min(1),
+  status: z.enum(['onboarding', 'active', 'suspended']).default('onboarding'),
+  hostnames: z.array(z.string().min(1).transform(normalizeHost)).min(1),
+  /** The client's Directus, as browsers reach it. */
+  directusUrl: z.string().url(),
+  branding: z
+    .object({
+      productName: z.string().min(1).default('CRM'),
+      logoFileId: z.string().nullable().default(null),
+      brandColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#4B3BD5'),
+    })
+    .default({}),
+  locale: z
+    .object({
+      timezone: z.string().refine(isTimeZone, 'unknown timezone').default('Asia/Riyadh'),
+      /** International dialling code without "+", e.g. 966. */
+      countryCode: z
+        .string()
+        .regex(/^\d{1,4}$/)
+        .default('966'),
+      /** How local mobile numbers start, e.g. 05. */
+      localPrefix: z
+        .string()
+        .regex(/^\d{1,4}$/)
+        .default('05'),
+      defaultLanguage: z.enum(['ar', 'en']).default('ar'),
+    })
+    .default({}),
+  /** New clients start with every add-on OFF; the owner turns on what they bought. */
+  addons: z
+    .object({
+      yiji: z.boolean().default(false),
+      sarapos: z.boolean().default(false),
+      marketing: z.boolean().default(false),
+      ai: z.boolean().default(false),
+    })
+    .default({}),
+});
+
+export type TenantSettings = z.infer<typeof TenantSettingsSchema>;
+
+/** Us, in production. Must reproduce today's behaviour exactly. */
+export const ANAN_TENANT: TenantSettings = TenantSettingsSchema.parse({
+  id: 'anan',
+  name: 'Anan',
+  status: 'active',
+  hostnames: ['crm.anan.sa', 'crm-admin.anan.sa', 'crm-agent.anan.sa', 'crm-marketing.anan.sa'],
+  directusUrl: 'https://crm-api.anan.sa',
+  branding: { productName: 'Sara CRM', brandColor: '#4B3BD5' },
+  locale: { timezone: 'Asia/Riyadh', countryCode: '966', localPrefix: '05', defaultLanguage: 'ar' },
+  addons: { yiji: true, sarapos: true, marketing: true, ai: true },
+});
+
+export function hasAddon(t: Pick<TenantSettings, 'addons'>, addon: TenantAddon): boolean {
+  return t.addons[addon] === true;
+}
+
+/**
+ * The client a request belongs to, by the hostname it arrived on. Exact match
+ * only, and never a fallback: an unknown or suspended host gets no client, so a
+ * misconfigured address can never show one client's data to another.
+ */
+export function resolveTenantByHost(
+  tenants: readonly TenantSettings[],
+  host: string | null | undefined,
+): TenantSettings | null {
+  const h = normalizeHost(host);
+  if (!h) return null;
+  return tenants.find((t) => t.status !== 'suspended' && t.hostnames.includes(h)) ?? null;
+}
+
+/** The slice a browser may see: no status, no internal details. */
+export function publicTenantSettings(t: TenantSettings) {
+  return {
+    id: t.id,
+    name: t.name,
+    directusUrl: t.directusUrl,
+    branding: t.branding,
+    locale: t.locale,
+    addons: t.addons,
+  };
+}
+export type PublicTenantSettings = ReturnType<typeof publicTenantSettings>;

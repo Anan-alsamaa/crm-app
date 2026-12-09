@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ANAN_TENANT,
+  TenantSettingsSchema,
+  hasAddon,
+  publicTenantSettings,
+  resolveTenantByHost,
+  type TenantSettings,
+} from '../src/tenant.js';
+
+const clientB: TenantSettings = TenantSettingsSchema.parse({
+  id: 'client-b',
+  name: 'Client B',
+  status: 'active',
+  hostnames: ['crm.client-b.com', 'agent.client-b.com'],
+  directusUrl: 'https://api.client-b.com',
+  branding: { productName: 'B Care', brandColor: '#0A7C5A' },
+  locale: { timezone: 'Asia/Dubai', countryCode: '971', localPrefix: '05', defaultLanguage: 'en' },
+  addons: { yiji: false, sarapos: false, marketing: false, ai: true },
+});
+
+describe('our own settings (client "anan")', () => {
+  it('reproduce today exactly: Riyadh, Saudi numbers, Arabic, Sara CRM, indigo', () => {
+    expect(ANAN_TENANT.id).toBe('anan');
+    expect(ANAN_TENANT.locale).toEqual({
+      timezone: 'Asia/Riyadh',
+      countryCode: '966',
+      localPrefix: '05',
+      defaultLanguage: 'ar',
+    });
+    expect(ANAN_TENANT.branding.productName).toBe('Sara CRM');
+    expect(ANAN_TENANT.branding.brandColor).toBe('#4B3BD5');
+  });
+
+  it('keeps every add-on we use today switched on', () => {
+    for (const a of ['yiji', 'sarapos', 'marketing', 'ai'] as const) {
+      expect(hasAddon(ANAN_TENANT, a)).toBe(true);
+    }
+  });
+
+  it('is valid against the schema', () => {
+    expect(() => TenantSettingsSchema.parse(ANAN_TENANT)).not.toThrow();
+  });
+});
+
+describe('schema', () => {
+  it('fills safe defaults: add-ons OFF, Riyadh, status onboarding', () => {
+    const t = TenantSettingsSchema.parse({
+      id: 'new-co',
+      name: 'New Co',
+      hostnames: ['crm.new.co'],
+      directusUrl: 'https://api.new.co',
+    });
+    expect(t.status).toBe('onboarding');
+    expect(t.addons).toEqual({ yiji: false, sarapos: false, marketing: false, ai: false });
+    expect(t.locale.timezone).toBe('Asia/Riyadh');
+  });
+
+  it('rejects an id that is not a lowercase slug (it becomes a queue/Redis prefix)', () => {
+    expect(() =>
+      TenantSettingsSchema.parse({
+        id: 'Client B',
+        name: 'x',
+        hostnames: ['a.b'],
+        directusUrl: 'https://a.b',
+      }),
+    ).toThrow();
+  });
+
+  it('rejects an unknown timezone', () => {
+    expect(() =>
+      TenantSettingsSchema.parse({
+        id: 'x',
+        name: 'x',
+        hostnames: ['a.b'],
+        directusUrl: 'https://a.b',
+        locale: { timezone: 'Mars/Olympus' },
+      }),
+    ).toThrow();
+  });
+
+  it('rejects a client without any hostname (it could never be reached)', () => {
+    expect(() =>
+      TenantSettingsSchema.parse({ id: 'x', name: 'x', hostnames: [], directusUrl: 'https://a.b' }),
+    ).toThrow();
+  });
+});
+
+describe('resolveTenantByHost', () => {
+  const all = [ANAN_TENANT, clientB];
+
+  it('finds a client by any of its hostnames, ignoring case, port and a trailing dot', () => {
+    expect(resolveTenantByHost(all, 'agent.client-b.com')?.id).toBe('client-b');
+    expect(resolveTenantByHost(all, 'CRM.Client-B.com:443')?.id).toBe('client-b');
+    expect(resolveTenantByHost(all, 'crm.client-b.com.')?.id).toBe('client-b');
+  });
+
+  it('returns null for an unknown host - never falls back to another client', () => {
+    expect(resolveTenantByHost(all, 'evil.example.com')).toBeNull();
+    expect(resolveTenantByHost(all, '')).toBeNull();
+  });
+
+  it('does not match a host that merely ends with a client hostname', () => {
+    expect(resolveTenantByHost(all, 'x-crm.client-b.com')).toBeNull();
+    expect(resolveTenantByHost(all, 'evil.crm.client-b.com')).toBeNull();
+  });
+
+  it('never serves a suspended client', () => {
+    const suspended = { ...clientB, status: 'suspended' as const };
+    expect(resolveTenantByHost([ANAN_TENANT, suspended], 'crm.client-b.com')).toBeNull();
+  });
+});
+
+describe('publicTenantSettings (what a browser may see)', () => {
+  it('exposes branding, locale, add-ons and the API address only', () => {
+    const pub = publicTenantSettings(clientB);
+    expect(Object.keys(pub).sort()).toEqual([
+      'addons',
+      'branding',
+      'directusUrl',
+      'id',
+      'locale',
+      'name',
+    ]);
+  });
+});
