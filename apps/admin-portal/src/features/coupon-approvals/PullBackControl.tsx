@@ -11,8 +11,8 @@ import { jobProducer } from '../../lib/job-producer.js';
  * Switching "Send to Yiji" to No pulls it back: the workers refuse if it was
  * used, take it out of the app and verify it is gone. The coupon is KEPT,
  * withheld, the ticket stays Compensated (the refund is the compensation), and
- * the group order is free for another coupon. Switching it back to Yes sends
- * the same coupon again.
+ * the group order is free for another coupon. FINAL: it is never sent again
+ * (Yiji refuses to re-grant it; owner, 10 Dec 2026).
  */
 export interface PullBackRow {
   id: string;
@@ -31,22 +31,13 @@ export function pullBackApplies(row: PullBackRow): 'sent' | 'pulled-back' | null
   const removedOrUsed = ['removed', 'not_on_yiji', 'pending', 'used'].includes(
     row.removal_status ?? '',
   );
-  if (row.yiji_coupon_user_id && row.yiji_coupon_id && !row.yiji_used_order && !removedOrUsed) {
+  if (row.yiji_coupon_user_id && !row.yiji_used_order && !removedOrUsed) {
     return 'sent';
   }
   return null;
 }
 
-export function PullBackControl({
-  row,
-  canEdit,
-  onSendAgain,
-}: {
-  row: PullBackRow;
-  canEdit: boolean;
-  /** Switch "Send to Yiji" back on (the delivery sweep sends the same coupon). */
-  onSendAgain: () => void;
-}) {
+export function PullBackControl({ row, canEdit }: { row: PullBackRow; canEdit: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -77,17 +68,12 @@ export function PullBackControl({
           {state === 'sent'
             ? t('couponApprovals.sendToYijiYes', { defaultValue: 'Yes - in the customer’s app' })
             : t('couponApprovals.sendToYijiPulledBack', {
-                defaultValue: 'No - pulled back from the customer',
+                defaultValue: 'No - pulled back from the customer (final)',
               })}
         </span>
         {canEdit && state === 'sent' && !asking && (
           <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(true)}>
             {t('couponApprovals.pullBack', { defaultValue: 'Pull back (switch to No)' })}
-          </Button>
-        )}
-        {canEdit && state === 'pulled-back' && (
-          <Button type="button" size="sm" variant="ghost" onClick={onSendAgain}>
-            {t('couponApprovals.sendAgain', { defaultValue: 'Send again (switch to Yes)' })}
           </Button>
         )}
       </div>

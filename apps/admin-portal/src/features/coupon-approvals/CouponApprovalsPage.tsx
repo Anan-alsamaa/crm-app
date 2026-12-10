@@ -1194,18 +1194,7 @@ function Row({
           )}
 
           {/* Already sent: "Send to Yiji" No pulls it back (owner, 10 Dec 2026). */}
-          {!isReplaced && (
-            <PullBackControl
-              row={row}
-              canEdit={canEditApproved}
-              onSendAgain={() =>
-                saveTerms.mutate({
-                  id: row.id,
-                  edits: { delivery_excluded: false, delivery_excluded_reason: null },
-                })
-              }
-            />
-          )}
+          {!isReplaced && <PullBackControl row={row} canEdit={canEditApproved} />}
 
           {/*
             DID IT ACTUALLY REACH THE CUSTOMER?

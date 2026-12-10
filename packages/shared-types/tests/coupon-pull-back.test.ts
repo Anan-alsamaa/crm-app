@@ -3,6 +3,7 @@ import {
   COUPON_REMOVAL_STATUSES,
   CouponRemoveJob,
   couponCountsAsCompensation,
+  couponEditBlock,
   couponIsRemoved,
   ticketCompensationFor,
 } from '../src/index.js';
@@ -12,8 +13,9 @@ describe('pulling a sent coupon back (owner, 10 Dec 2026)', () => {
     expect(COUPON_REMOVAL_STATUSES).toContain('pulled_back');
   });
 
-  it('is not "removed": the coupon is kept and may be sent again', () => {
+  it('is not "removed" (kept on record) but is FINAL: no Edit, never sent again', () => {
     expect(couponIsRemoved({ removal_status: 'pulled_back' })).toBe(false);
+    expect(couponEditBlock({ status: 'approved', removal_status: 'pulled_back' })).toBe('removed');
   });
 
   it('keeps the ticket Compensated (the customer was refunded instead)', () => {

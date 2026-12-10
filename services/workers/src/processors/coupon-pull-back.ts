@@ -25,8 +25,9 @@ import {
  *     `approved` with no grant - nobody holds it;
  *   - `removal_status = 'pulled_back'`: the ticket stays Compensated (the
  *     refund is the compensation) and the group order is free for a new coupon;
- *   - its Yiji coupon id is kept, so switching "Send to Yiji" back on ASSIGNS
- *     the same coupon again (coupon-push), never creating a second one.
+ *   - FINAL: never sent or assigned again (owner, 10 Dec 2026 - and Yiji
+ *     refuses to re-grant a pulled-back Private coupon: "already in use").
+ *     coupon-push refuses `pulled_back` like a removal.
  * Withheld is marked FIRST, so a delivery that starts now stands down; every
  * failure puts the flag back, because the coupon is still the customer's.
  */
@@ -95,16 +96,6 @@ export async function pullBackCoupon(
        switch is the tool for that, so say so rather than guess. */
     return 'not-sent';
   }
-  /* Without its Yiji coupon id it could never be sent again - refuse BEFORE
-     touching anything rather than take it back one way only. */
-  if (!present(row.yiji_coupon_id)) {
-    await patch({
-      removal_detail:
-        'Not pulled back: the CRM does not know this coupon’s Yiji id, so it could not be sent again. Use "Not Compensated" on the ticket to remove it.',
-    });
-    return 'failed';
-  }
-
   /* Withheld FIRST: a delivery that starts now sees it and stands down. */
   await patch({ delivery_excluded: true, delivery_excluded_reason: reason, removal_detail: null });
 
@@ -167,8 +158,8 @@ export async function pullBackCoupon(
       removed_reason: reason,
       removed_at: now(),
       removal_detail: inApp
-        ? `Pulled back from the customer’s Yiji app (grant ${grant}) - verified gone. Kept; can be sent again.`
-        : `It was no longer in the customer’s Yiji app (grant ${grant}). Kept; can be sent again.`,
+        ? `Pulled back from the customer’s Yiji app (grant ${grant}) - verified gone. Kept on record; it will not be sent again.`
+        : `It was no longer in the customer’s Yiji app (grant ${grant}). Kept on record; it will not be sent again.`,
     });
     logger.info({ id, grant, userId, inApp }, 'coupon pulled back from the customer’s Yiji app');
     return 'pulled-back';
