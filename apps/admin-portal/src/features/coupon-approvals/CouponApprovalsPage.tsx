@@ -1098,6 +1098,10 @@ function Row({
             that appeared to un-send a delivered coupon would be a lie. After
             delivery this reads as a plain statement of fact instead.
           */}
+          {/* Send to Yiji Yes/No is WeCare Supervisor / WeCare Admin /
+              Administrator only (owner, 10 Dec 2026) - the same
+              `edit_approved_coupons` privilege as pulling a sent coupon back,
+              not everyone who may approve. */}
           {/* Also gone once a WITHHELD coupon exists on Yiji (owner,
               2026-10-06): its code is taken there, and unticking would route
               a coupon that must never be assigned into the assignment path. */}
@@ -1106,13 +1110,13 @@ function Row({
               <label
                 className={cn(
                   'flex items-start gap-2.5',
-                  canDecide ? 'cursor-pointer' : 'cursor-default',
+                  canEditApproved ? 'cursor-pointer' : 'cursor-default',
                 )}
               >
                 <input
                   type="checkbox"
                   className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                  disabled={!canDecide}
+                  disabled={!canEditApproved}
                   checked={row.delivery_excluded === true}
                   onChange={(e) => {
                     /* The LOCAL draft follows the server value, or unchecking
@@ -1169,6 +1173,7 @@ function Row({
                   </span>
                   <Input
                     className="mt-1 h-8 text-xs"
+                    disabled={!canEditApproved}
                     value={withholdReason}
                     onChange={(e) => setWithholdReason(e.target.value)}
                     onBlur={() => {
