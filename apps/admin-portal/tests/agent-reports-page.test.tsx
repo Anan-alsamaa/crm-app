@@ -786,6 +786,25 @@ describe('AgentReportsPage — agent KPI report', () => {
 });
 
 describe('AgentReportsPage — conversation status report', () => {
+  it('offers Open and Solved even when every chat in range is solved (Nada, 10 Dec)', async () => {
+    api.useAgentReportData.mockReturnValue({
+      ...ok,
+      data: {
+        ...data,
+        conversations: {
+          ...conversations,
+          byStatus: [{ key: 'solved', count: 31 }],
+          statuses: ['solved'],
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    renderPage('conversations');
+    await user.click(screen.getByRole('combobox', { name: 'Status' }));
+    const names = screen.getAllByRole('option').map((o) => o.textContent?.trim().toLowerCase());
+    expect(names).toEqual(expect.arrayContaining(['open', 'solved']));
+  });
+
   it('shows ONE table at a time, and the breakdowns behind their own tab', async () => {
     /*
      * This report has three things to say and used to say them all at once:
