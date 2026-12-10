@@ -47,6 +47,7 @@ import {
   isUnmappedStore,
   resolveStoreAttribution,
   TicketStatus,
+  ConversationStatus,
   orderLabel,
   normalizeOrderId,
 } from '@yiji/shared-types';
@@ -2787,9 +2788,12 @@ function ConversationReport({
                 setStatus(v);
                 setPage(1);
               },
-              options: report.byStatus.map((s) => ({
-                value: s.key,
-                label: String(t(`status.${s.key}`, { ns: 'common', defaultValue: s.key })),
+              /* BOTH STATES, always (Nada, 10 Dec 2026): built from the rows,
+                 "Open" vanished whenever no chat was open. Like the ticket
+                 Status filter; an empty pick shows the usual no-records row. */
+              options: ConversationStatus.options.map((key) => ({
+                value: key,
+                label: String(t(`status.${key}`, { ns: 'common', defaultValue: key })),
               })),
             },
             {
