@@ -60,7 +60,7 @@ import {
   recoverStuckCouponEdits,
 } from './coupon-edit.js';
 import { readCouponVendor, resolveCouponConnector } from './coupon-vendor.js';
-import { processCouponRemoveJob } from './coupon-remove.js';
+import { processCouponRemoveOrPullBack } from './coupon-pull-back.js';
 import { createYijiCouponRemover } from '../lib/yiji-coupon-remover.js';
 import { purgeYijiUsage, YIJI_USAGE_RETENTION_JOB } from './yiji-usage.js';
 import {
@@ -625,7 +625,7 @@ export const processors: Record<QueueName, Processor> = {
         if (await isFrozen(deps, (job.data as CouponRemoveJob).couponApprovalId)) {
           throw new Error('an edit of this coupon is still finishing');
         }
-        await processCouponRemoveJob(job as Job<CouponRemoveJob>, {
+        await processCouponRemoveOrPullBack(job as Job<CouponRemoveJob>, {
           directus: deps.directus,
           logger: deps.logger,
           remover: couponRemover,

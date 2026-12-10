@@ -1585,7 +1585,9 @@ export async function removalBlocksPush(
       readItem('coupon_approvals' as never, id, { fields: ['removal_status'] } as never),
     )) as unknown as { removal_status?: string | null } | null;
     const v = (r?.removal_status ?? '').trim();
-    return v === 'pending' || v === 'not_on_yiji' || v === 'removed';
+    /* pulled_back: taken out of the customer's app on purpose - FINAL, never
+       sent again (owner, 10 Dec 2026; Yiji refuses a re-grant anyway). */
+    return v === 'pending' || v === 'not_on_yiji' || v === 'removed' || v === 'pulled_back';
   } catch (err) {
     const text = describeError(err);
     if (/FORBIDDEN|permission/i.test(text)) {
