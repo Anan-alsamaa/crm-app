@@ -56,6 +56,7 @@ import {
 import { useCouponsUnderMaintenance } from './maintenance.js';
 import { correctionOf, useCorrectionStamps, type CorrectionStamp } from './correction-stamps.js';
 import { PolicyPills } from './PolicyPills.js';
+import { PullBackControl } from './PullBackControl.js';
 import { useCouponReplacements, type CouponReplacementLink } from './replacements.js';
 
 /**
@@ -1185,6 +1186,20 @@ function Row({
                 </label>
               )}
             </div>
+          )}
+
+          {/* Already sent: "Send to Yiji" No pulls it back (owner, 10 Dec 2026). */}
+          {!isReplaced && (
+            <PullBackControl
+              row={row}
+              canEdit={canEditApproved}
+              onSendAgain={() =>
+                saveTerms.mutate({
+                  id: row.id,
+                  edits: { delivery_excluded: false, delivery_excluded_reason: null },
+                })
+              }
+            />
           )}
 
           {/*

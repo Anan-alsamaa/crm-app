@@ -1047,7 +1047,11 @@ async function main(): Promise<void> {
     if (!parsed.success)
       return reply.code(400).send({ ok: false, error: 'invalid coupon removal payload' });
     const jobId = producer.enqueueCouponRemove
-      ? await producer.enqueueCouponRemove({ ...parsed.data, removedBy: identity.id })
+      ? await producer.enqueueCouponRemove({
+          ...parsed.data,
+          removedBy: identity.id,
+          mode: 'remove',
+        })
       : null;
     if (jobId === null)
       return reply.code(503).send({ ok: false, error: 'queue disabled (no Redis)' });
@@ -1088,6 +1092,33 @@ async function main(): Promise<void> {
     logger.info(
       { jobId, couponApprovalId: parsed.data.couponApprovalId, by: identity.id },
       'coupon edit (in place) enqueued',
+    );
+    return reply.send({ ok: true, jobId });
+  });
+  /* PULL A SENT COUPON BACK (owner, 10 Dec 2026): Edit coupon -> "Send to
+     Yiji" No on a coupon already in the customer's app. Same privilege as
+     editing an approved coupon; WHO comes from the verified token. The worker
+     re-checks everything (used = refused) and keeps the coupon, withheld. */
+  app.post('/jobs/coupon-pull-back', async (req, reply) => {
+    const identity = await requirePrivilege(req, reply, 'edit_approved_coupons');
+    if (!identity) return reply;
+    const parsed = CouponRemoveJob.pick({ couponApprovalId: true, reason: true }).safeParse(
+      req.body,
+    );
+    if (!parsed.success)
+      return reply.code(400).send({ ok: false, error: 'invalid coupon pull-back payload' });
+    const jobId = producer.enqueueCouponRemove
+      ? await producer.enqueueCouponRemove({
+          ...parsed.data,
+          removedBy: identity.id,
+          mode: 'pull_back',
+        })
+      : null;
+    if (jobId === null)
+      return reply.code(503).send({ ok: false, error: 'queue disabled (no Redis)' });
+    logger.info(
+      { jobId, couponApprovalId: parsed.data.couponApprovalId, by: identity.id },
+      'coupon pull-back enqueued',
     );
     return reply.send({ ok: true, jobId });
   });
