@@ -21,6 +21,42 @@ export interface GroupOrderCheck {
   coveredBy: { id: string; code: string | null; status: string | null } | null;
 }
 
+/**
+ * Which coupons still count against a group order's ONE coupon. Mirrors the
+ * delivery-side rule in services/workers coupon-group.ts, plus a PENDING request
+ * (so two agents cannot ask at once): a coupon that was taken back from the
+ * customer (removal_status removed / not_on_yiji / pending) or withheld from Yiji
+ * no longer counts, so a new coupon can be issued (owner, 10 Dec 2026: group
+ * order 1415740 stayed blocked by a coupon the team had taken back).
+ * Used / failed removals still count: the customer has, or still holds, it.
+ */
+export function groupCouponFilter(args: {
+  masterId: string;
+  ids: string[];
+  excludeId?: string | null;
+}) {
+  const { masterId, ids, excludeId } = args;
+  return {
+    _and: [
+      ...(excludeId ? [{ id: { _neq: excludeId } }] : []),
+      { status: { _in: ['pending', 'approved', 'assigned'] } },
+      { replaced_by: { _null: true } },
+      /* An EMPTY flag is "not withheld": `_neq: true` would drop NULL rows. */
+      { _or: [{ delivery_excluded: { _null: true } }, { delivery_excluded: { _eq: false } }] },
+      {
+        _or: [{ removal_status: { _null: true } }, { removal_status: { _in: ['used', 'failed'] } }],
+      },
+      {
+        _or: [
+          { group_order_id: { _eq: masterId } },
+          { order_id: { _in: ids } },
+          { ticket: { order_id: { _in: ids } } },
+        ],
+      },
+    ],
+  };
+}
+
 export function useGroupOrderCheck(args: {
   open: boolean;
   ticketId?: string | null;
@@ -61,20 +97,7 @@ export function useGroupOrderCheck(args: {
           'coupon_approvals' as never,
           {
             fields: ['id', 'coupon_code', 'status'],
-            filter: {
-              _and: [
-                ...(excludeId ? [{ id: { _neq: excludeId } }] : []),
-                { status: { _in: ['pending', 'approved', 'assigned'] } },
-                { replaced_by: { _null: true } },
-                {
-                  _or: [
-                    { group_order_id: { _eq: masterId } },
-                    { order_id: { _in: ids } },
-                    { ticket: { order_id: { _in: ids } } },
-                  ],
-                },
-              ],
-            },
+            filter: groupCouponFilter({ masterId, ids, excludeId }),
             sort: ['date_created'],
             limit: 1,
           } as never,

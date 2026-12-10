@@ -97,8 +97,10 @@ export function couponEditBlock(row: {
   if (refId(row.replaced_by)) return 'replaced';
   if (row.yiji_used_order) return 'used';
   switch (row.removal_status) {
+    /* Pulled back is FINAL (owner, 10 Dec 2026): never edited or sent again. */
     case 'removed':
     case 'not_on_yiji':
+    case 'pulled_back':
       return 'removed';
     case 'pending':
       return 'removal-pending';

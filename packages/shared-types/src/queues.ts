@@ -393,6 +393,13 @@ export const CouponRemoveJob = z.object({
   couponApprovalId: z.string().min(1),
   removedBy: z.string().min(1),
   reason: z.string().trim().min(1).max(1000),
+  /**
+   * `remove` (default): take it back and off the ticket (Not Compensated).
+   * `pull_back` (owner, 10 Dec 2026): take it out of the customer's app only;
+   * the coupon is kept, withheld, the ticket stays Compensated, and it may be
+   * sent again by switching "Send to Yiji" back on.
+   */
+  mode: z.enum(['remove', 'pull_back']).default('remove'),
 });
 export type CouponRemoveJob = z.infer<typeof CouponRemoveJob>;
 

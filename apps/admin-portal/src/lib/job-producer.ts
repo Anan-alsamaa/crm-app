@@ -179,6 +179,15 @@ export const jobProducer = {
   },
 
   /*
+   * Pull a SENT coupon back (owner, 10 Dec 2026): "Send to Yiji" switched off
+   * on a coupon already in the customer's app. Kept, withheld; the ticket stays
+   * Compensated. The gateway checks `edit_approved_coupons`.
+   */
+  pullBackCoupon(body: { couponApprovalId: string; reason: string }): Promise<EnqueueResult> {
+    return post<EnqueueResult>('/jobs/coupon-pull-back', body);
+  },
+
+  /*
    * RELEASES — a deploy publishes a build; the administrator releases it.
    *
    * Until "Update now" is pressed, a deployed build sits in the bucket

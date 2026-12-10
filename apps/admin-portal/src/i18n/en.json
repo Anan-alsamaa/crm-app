@@ -1275,7 +1275,14 @@
     "fromRule": "Rule: {{name}}",
     "fromRuleUnnamed": "From a compensation rule",
     "differsFromPolicy": "Differs from policy",
-    "noRule": "No rule"
+    "noRule": "No rule",
+    "sendToYiji": "Send to Yiji",
+    "sendToYijiYes": "Yes - in the customer’s app",
+    "sendToYijiPulledBack": "No - pulled back from the customer (final)",
+    "pullBack": "Pull back (switch to No)",
+    "pullBackReason": "Why (required) - the ticket stays Compensated",
+    "pullBackConfirm": "Pull back",
+    "pullBackQueued": "Taking the coupon back from the customer’s app…"
   },
   "complaintReport": {
     "any": "Any",

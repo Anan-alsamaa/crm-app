@@ -97,6 +97,8 @@ export interface CouponApprovalRow {
    * Optional like the customer check: absent when the field is not applied.
    */
   removal_status?: string | null;
+  /** What a removal / pull-back did, in words (worker-written). */
+  removal_detail?: string | null;
   /**
    * EDIT IN PLACE (owner, 2026-11-15: edited from THIS page). `yiji_used_order`
    * = the customer already used it (no Edit); `edit_state` frozen = an edit is
@@ -175,6 +177,7 @@ export const COUPON_EDIT_FIELDS = [
 export const COUPON_OPTIONAL_FIELDS = [
   ...COUPON_CUSTOMER_CHECK_FIELDS,
   'removal_status',
+  'removal_detail',
   ...COUPON_EDIT_FIELDS,
 ] as const;
 
