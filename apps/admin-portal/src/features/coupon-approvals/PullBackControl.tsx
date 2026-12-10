@@ -125,7 +125,7 @@ export function PullBackControl({
             {t('couponApprovals.pullBackConfirm', { defaultValue: 'Pull back' })}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(false)}>
-            {t('common.cancel', { defaultValue: 'Cancel' })}
+            {t('actions.cancel', { ns: 'common', defaultValue: 'Cancel' })}
           </Button>
         </div>
       )}
