@@ -791,9 +791,8 @@
     "noRule": "بدون قاعدة",
     "sendToYiji": "الإرسال إلى Yiji",
     "sendToYijiYes": "نعم - في تطبيق العميل",
-    "sendToYijiPulledBack": "لا - تم سحبه من العميل",
+    "sendToYijiPulledBack": "لا - تم سحبه من العميل (نهائي)",
     "pullBack": "سحب الكوبون (تغيير إلى لا)",
-    "sendAgain": "إرساله مرة أخرى (تغيير إلى نعم)",
     "pullBackReason": "السبب (مطلوب) - تبقى التذكرة معوّضة",
     "pullBackConfirm": "سحب",
     "pullBackQueued": "جارٍ سحب الكوبون من تطبيق العميل…"

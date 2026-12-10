@@ -166,13 +166,12 @@ describe('pulling a sent coupon back (owner, 10 Dec 2026)', () => {
     expect(state.delivery_excluded).toBe(false);
   });
 
-  it('refuses before touching anything when the Yiji coupon id is unknown (could never re-send)', async () => {
+  it('works without a stored Yiji coupon id (older coupons): nothing is ever re-sent', async () => {
     const { directus, state } = fakeDirectus({ ...BASE, yiji_coupon_id: null });
-    const y = remover();
-    expect(await processCouponRemoveJob(job(), { directus, logger, remover: y })).toBe('failed');
-    expect(y.wallet).not.toHaveBeenCalled();
-    expect(state.delivery_excluded).toBe(false);
-    expect(state.yiji_coupon_user_id).toBe('27507');
+    expect(await processCouponRemoveJob(job(), { directus, logger, remover: remover() })).toBe(
+      'pulled-back',
+    );
+    expect(state.removal_status).toBe('pulled_back');
   });
 
   it('a coupon never sent is not "pulled back"; a second pull-back does nothing', async () => {
@@ -199,5 +198,17 @@ describe('pulling a sent coupon back (owner, 10 Dec 2026)', () => {
       'removed',
     );
     expect(state.removal_status).toBe('removed');
+  });
+});
+
+describe('a pulled-back coupon is FINAL (owner, 10 Dec 2026)', () => {
+  it('is never sent again: the push stands down exactly as for a removal', async () => {
+    const { removalBlocksPush } = await import('../src/processors/coupon-push.js');
+    const d = (v: string | null) =>
+      ({ request: vi.fn(async () => ({ removal_status: v })) }) as never;
+    expect(await removalBlocksPush(d('pulled_back'), 'ca-1', logger)).toBe(true);
+    expect(await removalBlocksPush(d('removed'), 'ca-1', logger)).toBe(true);
+    expect(await removalBlocksPush(d(null), 'ca-1', logger)).toBe(false);
+    expect(await removalBlocksPush(d('failed'), 'ca-1', logger)).toBe(false);
   });
 });

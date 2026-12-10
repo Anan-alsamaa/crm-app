@@ -1436,37 +1436,9 @@ async function holdForSignup(args: {
  */
 async function createdForSignup(directus: YijiDirectusClient, id: string): Promise<boolean> {
   const r = (await directus.request(
-    readItem('coupon_approvals' as never, id, {
-      fields: ['awaiting_signup_at', 'removal_status'],
-    } as never),
-  )) as unknown as { awaiting_signup_at?: string | null; removal_status?: string | null } | null;
-  /* PULLED BACK, NOW SENT AGAIN (owner, 10 Dec 2026): the same Yiji coupon was
-     taken out of the customer's app via Edit coupon and "Send to Yiji" is on
-     again. Like a signup coupon it is only ASSIGNED again with its stored id -
-     never created a second time. */
-  return Boolean(r?.awaiting_signup_at) || r?.removal_status === 'pulled_back';
-}
-
-/**
- * A pulled-back coupon that has just been sent again is a normal live coupon:
- * its marker is cleared so it counts (and blocks its group order) again.
- */
-async function settlePulledBack(
-  directus: YijiDirectusClient,
-  id: string,
-  logger: Logger,
-): Promise<void> {
-  const r = (await directus.request(
-    readItem('coupon_approvals' as never, id, { fields: ['removal_status'] } as never),
-  )) as unknown as { removal_status?: string | null } | null;
-  if (r?.removal_status !== 'pulled_back') return;
-  await directus.request(
-    updateItem('coupon_approvals' as never, id, {
-      removal_status: null,
-      removal_detail: 'Sent to the customer again after it was pulled back.',
-    } as never),
-  );
-  logger.info({ id }, 'pulled-back coupon sent again - live once more');
+    readItem('coupon_approvals' as never, id, { fields: ['awaiting_signup_at'] } as never),
+  )) as unknown as { awaiting_signup_at?: string | null } | null;
+  return Boolean(r?.awaiting_signup_at);
 }
 
 type SignupCreation =
@@ -1748,7 +1720,9 @@ export async function removalBlocksPush(
       readItem('coupon_approvals' as never, id, { fields: ['removal_status'] } as never),
     )) as unknown as { removal_status?: string | null } | null;
     const v = (r?.removal_status ?? '').trim();
-    return v === 'pending' || v === 'not_on_yiji' || v === 'removed';
+    /* pulled_back: taken out of the customer's app on purpose - FINAL, never
+       sent again (owner, 10 Dec 2026; Yiji refuses a re-grant anyway). */
+    return v === 'pending' || v === 'not_on_yiji' || v === 'removed' || v === 'pulled_back';
   } catch (err) {
     const text = describeError(err);
     if (/FORBIDDEN|permission/i.test(text)) {
@@ -1995,23 +1969,12 @@ export async function processCouponPushJob(
       return 'busy';
     }
     try {
-      return await afterPush(await pushCouponOnce(job, deps), job, deps);
+      return await pushCouponOnce(job, deps);
     } finally {
       await deps.lock.release(lockKey).catch(() => undefined);
     }
   }
-  return afterPush(await pushCouponOnce(job, deps), job, deps);
-}
-
-async function afterPush(
-  outcome: PushOutcome,
-  job: Job<CouponPushJob>,
-  deps: CouponPushDeps,
-): Promise<PushOutcome> {
-  if (outcome === 'delivered') {
-    await settlePulledBack(deps.directus, job.data.couponApprovalId, deps.logger);
-  }
-  return outcome;
+  return pushCouponOnce(job, deps);
 }
 
 async function pushCouponOnce(job: Job<CouponPushJob>, deps: CouponPushDeps): Promise<PushOutcome> {

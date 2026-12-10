@@ -15,7 +15,7 @@ describe('"Send to Yiji" on a coupon already sent (owner, 10 Dec 2026)', () => {
     expect(pullBackApplies(sent)).toBe('sent');
   });
 
-  it('offers send-again on a pulled-back coupon', () => {
+  it('shows a pulled-back coupon as final (no send-again)', () => {
     expect(
       pullBackApplies({
         ...sent,
@@ -31,7 +31,6 @@ describe('"Send to Yiji" on a coupon already sent (owner, 10 Dec 2026)', () => {
     for (const s of ['removed', 'not_on_yiji', 'pending', 'used']) {
       expect(pullBackApplies({ ...sent, removal_status: s })).toBeNull();
     }
-    expect(pullBackApplies({ ...sent, yiji_coupon_id: null })).toBeNull();
   });
 
   it('never for a coupon that was not sent (the plain withhold box covers that)', () => {
