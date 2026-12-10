@@ -64,7 +64,7 @@ import {
   recoverStuckCouponEdits,
 } from './coupon-edit.js';
 import { readCouponVendor, resolveCouponConnector } from './coupon-vendor.js';
-import { processCouponRemoveJob } from './coupon-remove.js';
+import { processCouponRemoveOrPullBack } from './coupon-pull-back.js';
 import { processYiji2CouponEvent } from './coupon-yiji2-events.js';
 import {
   COMPENSATION_GRANT_STASH_MS,
@@ -809,7 +809,7 @@ export const processors: Record<QueueName, Processor> = {
         if (await isFrozen(deps, (job.data as CouponRemoveJob).couponApprovalId)) {
           throw new Error('an edit of this coupon is still finishing');
         }
-        await processCouponRemoveJob(job as Job<CouponRemoveJob>, {
+        await processCouponRemoveOrPullBack(job as Job<CouponRemoveJob>, {
           directus: deps.directus,
           logger: deps.logger,
           remover: couponRemover,

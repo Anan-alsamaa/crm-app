@@ -220,6 +220,10 @@ export const COUPON_REMOVAL_STATUSES = [
   'removed',
   'used',
   'failed',
+  /* Taken back from the customer's app via Edit coupon ("Send to Yiji" -> No),
+     the coupon KEPT, withheld, and may be sent again (owner, 10 Dec 2026). The
+     ticket stays Compensated: the customer was refunded instead. */
+  'pulled_back',
 ] as const;
 export type CouponRemovalStatus = (typeof COUPON_REMOVAL_STATUSES)[number];
 
