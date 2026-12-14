@@ -11,6 +11,11 @@
  * Supervisor's form, the CSV import, the API - arrives without one and gets
  * the default here. No role gains write access to `vendor` for this.
  *
+ * Also brands and branch-notification rules (owner, 2026-12-14, "fix all
+ * such issues"): their forms never set a vendor either, so the next one
+ * would have landed blank, as 2 notify rules on prod had. Coupon approvals,
+ * late-order decisions and notifications are stamped by their writers.
+ *
  * Default = the Yiji vendor: platform 'yiji', or NULL (which reads as yiji,
  * see collections.ts). Never yiji2, never a mock vendor. Each environment has
  * exactly one; ordered by id only so the pick is stable if that ever changes.
@@ -31,14 +36,21 @@ export async function withDefaultVendor(payload, database) {
   return id ? { ...payload, vendor: id } : payload;
 }
 
+/** Master data whose forms never set a vendor. */
+export const DEFAULT_VENDOR_COLLECTIONS = ['stores', 'brands', 'store_notify_rules'];
+
 export default ({ filter }, { database, logger }) => {
-  filter('stores.items.create', async (payload) => {
-    try {
-      return await withDefaultVendor(payload, database);
-    } catch (err) {
-      // Never block a save over the default: the row is still a valid store.
-      logger.warn(`[store-default-vendor] default skipped: ${err?.message ?? err}`);
-      return payload;
-    }
-  });
+  for (const collection of DEFAULT_VENDOR_COLLECTIONS) {
+    filter(`${collection}.items.create`, async (payload) => {
+      try {
+        return await withDefaultVendor(payload, database);
+      } catch (err) {
+        // Never block a save over the default: the row is still valid.
+        logger.warn(
+          `[store-default-vendor] ${collection}: default skipped: ${err?.message ?? err}`,
+        );
+        return payload;
+      }
+    });
+  }
 };
