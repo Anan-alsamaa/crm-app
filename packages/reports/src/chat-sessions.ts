@@ -147,6 +147,9 @@ export interface SessionConversation {
   solved_at: string | null;
   date_created: string | null;
   initiated_by?: string | null;
+  /** When the assignee logged in, for a chat assigned while they were logged
+   *  out (owner, 2026-12-14). Set by the solve-clock hook. */
+  solve_clock_from?: string | null;
 }
 
 /** One report row: a SESSION of a chat thread. */
@@ -167,6 +170,8 @@ export interface SessionTimingRow<C extends SessionConversation> {
   startedAt: string | null;
   initiatedBy: 'agent' | 'customer';
   firstOutreachAt: string | null;
+  /** Solve time starts no earlier than this (see `ChatTiming.solveClockFrom`). */
+  solveClockFrom: string | null;
 }
 
 /**
@@ -210,6 +215,7 @@ export function sessionTimingRows<C extends SessionConversation>(
         startedAt: c.date_created,
         initiatedBy: c.initiated_by === 'agent' ? 'agent' : 'customer',
         firstOutreachAt: null,
+        solveClockFrom: c.solve_clock_from ?? null,
       });
       continue;
     }
@@ -231,6 +237,8 @@ export function sessionTimingRows<C extends SessionConversation>(
         startedAt,
         initiatedBy: i === 0 && c.initiated_by === 'agent' ? 'agent' : 'customer',
         firstOutreachAt: i === 0 ? s.firstAgentAnyAt : null,
+        // The login stamp is about the CURRENT assignee: the newest session only.
+        solveClockFrom: s.isLatest ? (c.solve_clock_from ?? null) : null,
       });
     });
   }

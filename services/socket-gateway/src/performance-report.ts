@@ -160,6 +160,7 @@ export async function readPerformanceDataset(
           'date_created',
           'last_order_id',
           'initiated_by',
+          'solve_clock_from',
           'contact.id',
           'contact.name',
           'contact.phone',
