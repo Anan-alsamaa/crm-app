@@ -1,0 +1,12 @@
+{
+  "name": "directus-extension-solve-clock",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A chat assigned to a logged-out agent starts that agent's solve time at their next login.",
+  "directus:extension": {
+    "type": "hook",
+    "path": "index.js",
+    "source": "index.js",
+    "host": "^11.0.0"
+  }
+}

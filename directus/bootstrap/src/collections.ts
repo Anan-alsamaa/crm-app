@@ -335,6 +335,14 @@ export const collections: CollectionSpec[] = [
        */
       { field: 'first_response_breached_at', type: 'dateTime' },
       /**
+       * Solve clock for a chat assigned to a LOGGED-OUT agent (owner,
+       * 2026-12-14): they only learn of it when they log in, so their solve
+       * time starts then. Both written by the `solve-clock` Directus hook:
+       * `assignee_awaiting_login` on assignment, `solve_clock_from` at login.
+       */
+      { field: 'assignee_awaiting_login', type: 'boolean', defaultValue: false },
+      { field: 'solve_clock_from', type: 'dateTime' },
+      /**
        * The customer's newest order AT THE TIME THIS CHAT WAS WORKED, stamped
        * by the commerce proxy the first time the sidebar resolves it.
        *
