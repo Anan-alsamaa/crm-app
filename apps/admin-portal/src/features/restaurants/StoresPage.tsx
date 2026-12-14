@@ -34,7 +34,7 @@ import {
   useBulkCreateBrands,
   type Store,
 } from './api.js';
-import { useRecordVendorNames } from '../vendors/api.js';
+import { useRecordVendorIds, useRecordVendorNames, useVendorDirectory } from '../vendors/api.js';
 import { downloadCsv, parseStoresCsv, toCsv } from './csv.js';
 import { useAuth } from '../../lib/auth/AuthContext.js';
 import { FILTER_CARD, PAGE_BODY, PageHeader } from '../../components/shell/Page.js';
@@ -51,6 +51,8 @@ const schema = z.object({
   yiji_restaurant_id: z.string().optional(),
   sarapos_outlet_id: z.string().optional(),
   brand: z.string().optional(),
+  /** Administrator only; '' = the default vendor (Yiji), set by the server. */
+  vendor: z.string().optional(),
   status: z.enum(['active', 'inactive']),
 });
 type FormValues = z.infer<typeof schema>;
@@ -64,6 +66,7 @@ const EMPTY: FormValues = {
   yiji_restaurant_id: '',
   sarapos_outlet_id: '',
   brand: '',
+  vendor: '',
   status: 'active',
 };
 
@@ -110,7 +113,12 @@ export function StoresPage() {
   // by default only the owner (`admin_access`) holds it, as before. This only
   // hides the control; the real enforcement is the field-scoped permission in
   // roles.ts.
-  const { can } = useAuth();
+  const { can, isOwner } = useAuth();
+  /* The vendor is the Administrator's to see and choose (owner, 2026-12-14).
+     Everyone else's new store gets the default vendor (Yiji) from the
+     store-default-vendor Directus hook. */
+  const vendorOptions = useVendorDirectory(isOwner);
+  const vendorIds = useRecordVendorIds('stores', isOwner);
   const canEditYijiId = can('edit_yiji_branch_id');
   // Export is offered only with `export_data` (owner, 2026-10-06).
   const canExport = can('export_data');
@@ -122,7 +130,7 @@ export function StoresPage() {
   const stores = useStores();
   const brands = useBrands();
   /* MV-1: read-only Vendor column, from its own query (see the hook). */
-  const vendorNames = useRecordVendorNames('stores');
+  const vendorNames = useRecordVendorNames('stores', isOwner);
   const createStore = useCreateStore();
   const updateStore = useUpdateStore();
   const deleteStore = useDeleteStore();
@@ -160,6 +168,7 @@ export function StoresPage() {
       yiji_restaurant_id: s.yiji_restaurant_id ?? '',
       sarapos_outlet_id: s.sarapos_outlet_id ?? '',
       brand: s.brand?.id ?? '',
+      vendor: vendorIds.data?.get(s.id) ?? '',
       status: s.status,
     });
     setOpen(true);
@@ -183,6 +192,8 @@ export function StoresPage() {
           }
         : {}),
       brand: blank(values.brand),
+      // Only a CHOSEN vendor is sent: '' must not clear an existing one.
+      ...(isOwner && values.vendor ? { vendor: values.vendor } : {}),
       status: values.status,
     };
     try {
@@ -679,9 +690,11 @@ export function StoresPage() {
                   <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
                     {t('stores.colChain', { defaultValue: 'Chain manager' })}
                   </th>
-                  <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
-                    {t('stores.colVendor', { defaultValue: 'Vendor' })}
-                  </th>
+                  {isOwner && (
+                    <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
+                      {t('stores.colVendor', { defaultValue: 'Vendor' })}
+                    </th>
+                  )}
                   <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
                     {t('stores.colStatus', { defaultValue: 'Status' })}
                   </th>
@@ -750,9 +763,11 @@ export function StoresPage() {
                     <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
                       {s.chain_manager ?? '—'}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
-                      {vendorNames.data?.get(s.id) ?? '—'}
-                    </td>
+                    {isOwner && (
+                      <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
+                        {vendorNames.data?.get(s.id) ?? '—'}
+                      </td>
+                    )}
                     <td className="px-4 py-2">
                       {s.status === 'inactive' ? (
                         <Pill tone="muted" size="sm">
@@ -910,6 +925,20 @@ export function StoresPage() {
                 ))}
               </Select>
             </FormField>
+            {isOwner && (
+              <FormField label={t('stores.vendor', { defaultValue: 'Vendor' })}>
+                <Select {...register('vendor')}>
+                  <option value="">
+                    {t('stores.defaultVendorOption', { defaultValue: 'Default (Yiji)' })}
+                  </option>
+                  {(vendorOptions.data ?? []).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
           </DrawerSection>
 
           <DrawerSection

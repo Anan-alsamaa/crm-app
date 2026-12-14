@@ -65,7 +65,9 @@ export function BrandsPage() {
   const brands = useBrands();
   const stores = useStores();
   /* MV-1: read-only Vendor column, from its own query (see the hook). */
-  const vendorNames = useRecordVendorNames('brands');
+  // The vendor is visible to the Administrator only (owner, 2026-12-14).
+  const { isOwner } = useAuth();
+  const vendorNames = useRecordVendorNames('brands', isOwner);
   const createBrand = useCreateBrand();
   const updateBrand = useUpdateBrand();
   const deleteBrand = useDeleteBrand();
@@ -243,7 +245,7 @@ export function BrandsPage() {
                     <Th className="text-end">
                       {t('brands.storesUnit', { defaultValue: 'stores' })}
                     </Th>
-                    <Th>{t('brands.colVendor', { defaultValue: 'Vendor' })}</Th>
+                    {isOwner && <Th>{t('brands.colVendor', { defaultValue: 'Vendor' })}</Th>}
                     <Th>{t('brands.colStatus', { defaultValue: 'Status' })}</Th>
                     <Th className="text-end">
                       <span className="sr-only">
@@ -286,9 +288,11 @@ export function BrandsPage() {
                           {storeCountFor(b.id)}
                         </span>
                       </Td>
-                      <Td className="text-muted-foreground">
-                        {vendorNames.data?.get(b.id) ?? '—'}
-                      </Td>
+                      {isOwner && (
+                        <Td className="text-muted-foreground">
+                          {vendorNames.data?.get(b.id) ?? '—'}
+                        </Td>
+                      )}
                       <Td>
                         {b.status === 'inactive' ? (
                           <Pill tone="muted">
