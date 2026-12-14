@@ -143,7 +143,15 @@ describe('the CRM marketing engine routes: the door', () => {
 describe('the CRM marketing engine routes: the paths live.ts calls', () => {
   it('runs a campaign end to end over HTTP: create, submit, four eyes, decide, live, issue', async () => {
     const { call, store } = setup();
-    const created = await call('tok-maker', 'POST', '/campaigns', issuableDraft());
+    /* Dates FROM TODAY: the fixture's fixed window ended on 2026-12-10, and from
+       then on the live campaign refused to issue and this test failed every run. */
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const draft = (over: Parameters<typeof issuableDraft>[0] = {}) =>
+      issuableDraft({
+        schedule: { startDate: day(-5), endDate: day(30), expiresAfterIssueDays: 31 },
+        ...over,
+      });
+    const created = await call('tok-maker', 'POST', '/campaigns', draft());
     expect(created.statusCode).toBe(200);
     const id = created.json().data.id as string;
     expect(created.json().data).toMatchObject({ status: 'draft', createdBy: 'u-maker' });
@@ -154,7 +162,7 @@ describe('the CRM marketing engine routes: the paths live.ts calls', () => {
     expect((await call('tok-maker', 'GET', '/campaigns/CMP-nope')).json()).toEqual({ data: null });
 
     const put = await call('tok-maker', 'PUT', `/campaigns/${id}`, {
-      ...issuableDraft(),
+      ...draft(),
       notes: 'edited',
     });
     expect(put.json().data.notes).toBe('edited');
@@ -185,7 +193,7 @@ describe('the CRM marketing engine routes: the paths live.ts calls', () => {
     expect(live.json().data.status).toBe('live');
 
     const locked = await call('tok-maker', 'PUT', `/campaigns/${id}`, {
-      ...issuableDraft(),
+      ...draft(),
       offer: { type: 'FIXED', amountSar: 99 },
     });
     expect(locked.statusCode).toBe(422);
