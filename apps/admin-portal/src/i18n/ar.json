@@ -1771,7 +1771,9 @@
     "colSaraposId": "معرّف SaraPOS",
     "saraposOutletId": "معرّف SaraPOS",
     "saraposOutletIdHint": "معرّف الفرع في نظام SaraPOS - وليس معرّف مطعم Yiji. تُرسل إشعارات الفرع إلى هذا الفرع.",
-    "saraposOutletIdLocked": "يمكن لمسؤول النظام وحده تغيير هذا الحقل. القيمة الخاطئة ترسل إشعارات هذا الفرع إلى فرع آخر."
+    "saraposOutletIdLocked": "يمكن لمسؤول النظام وحده تغيير هذا الحقل. القيمة الخاطئة ترسل إشعارات هذا الفرع إلى فرع آخر.",
+    "vendor": "التاجر",
+    "defaultVendorOption": "الافتراضي (يجي)"
   },
   "teams": {
     "title": "الفرق",
