@@ -41,6 +41,7 @@ import {
   useInboxCounts,
   useConversationPreviews,
   markPreviewDirty,
+  statusPatch,
   useUpdateConversation,
   useAddTagToConversation,
   usePrefetchInboxOrders,
@@ -437,7 +438,8 @@ export function Inbox() {
   const bulkSetStatus = async (status: ConversationStatus) => {
     const ids = [...checked];
     try {
-      await Promise.all(ids.map((id) => update.mutateAsync({ id, patch: { status } })));
+      const patch = statusPatch(status);
+      await Promise.all(ids.map((id) => update.mutateAsync({ id, patch })));
       await Promise.all(ids.map(broadcast));
       setChecked(new Set());
       toast.success(t('inbox.bulkStatusDone', { count: ids.length }));
