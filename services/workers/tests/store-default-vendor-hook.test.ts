@@ -81,5 +81,11 @@ describe('store-default-vendor hook', () => {
     );
     const p = { name: 'x' };
     expect(await reg['stores.items.create']!(p)).toBe(p);
+    // Brands and branch-notification rules get the same default.
+    expect(Object.keys(reg).sort()).toEqual([
+      'brands.items.create',
+      'store_notify_rules.items.create',
+      'stores.items.create',
+    ]);
   });
 });
