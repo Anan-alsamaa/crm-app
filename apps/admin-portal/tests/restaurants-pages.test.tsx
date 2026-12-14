@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -264,6 +264,41 @@ describe('StoresPage', () => {
     await user.click(screen.getByText('Masief Plaza'));
     await screen.findByRole('dialog');
     expect(screen.getByLabelText(/SaraPOS ID/)).toBeEnabled();
+  });
+
+  /* Owner, 2026-12-14: a WeCare Supervisor (manage_stores, no
+     edit_yiji_branch_id) added Faisaliyah Taif and it was never created -
+     the save sent the two Administrator-only ids, empty, and Directus
+     refused the whole row. Without the privilege they are not sent at all. */
+  it('a store saved by someone below Administrator never sends the two ids', async () => {
+    session.user = { admin_access: false };
+    const create = mutation();
+    api.useCreateStore.mockReturnValue(create);
+    const user = userEvent.setup({ delay: null });
+    renderPage(<StoresPage />);
+    await user.click(screen.getAllByText('Add store')[0]!);
+    await screen.findByRole('dialog');
+    await user.type(screen.getByLabelText(/Store name/), 'Faisaliyah Taif');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(create.mutateAsync).toHaveBeenCalled());
+    const sent = create.mutateAsync.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.name).toBe('Faisaliyah Taif');
+    expect(sent).not.toHaveProperty('yiji_restaurant_id');
+    expect(sent).not.toHaveProperty('sarapos_outlet_id');
+  });
+
+  it('the Administrator still saves both ids', async () => {
+    const update = mutation();
+    api.useUpdateStore.mockReturnValue(update);
+    const user = userEvent.setup({ delay: null });
+    renderPage(<StoresPage />);
+    await user.click(screen.getByText('Masief Plaza'));
+    await screen.findByRole('dialog');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(update.mutateAsync).toHaveBeenCalled());
+    const sent = update.mutateAsync.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent).toHaveProperty('yiji_restaurant_id');
+    expect(sent).toHaveProperty('sarapos_outlet_id');
   });
 
   it('opens the edit drawer prefilled from a row', async () => {

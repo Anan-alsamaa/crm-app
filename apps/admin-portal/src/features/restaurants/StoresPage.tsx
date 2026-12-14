@@ -172,8 +172,16 @@ export function StoresPage() {
       city: blank(values.city),
       area_manager: blank(values.area_manager),
       chain_manager: blank(values.chain_manager),
-      yiji_restaurant_id: blank(values.yiji_restaurant_id),
-      sarapos_outlet_id: blank(values.sarapos_outlet_id),
+      /* Only for whoever may edit them (owner, 2026-12-14). The two ids are
+         Administrator-only fields: sending them, even empty, made Directus
+         refuse the WHOLE save, so a WeCare Supervisor's new store (Faisaliyah
+         Taif, 10 Dec) was never created. Same rule as the CSV import. */
+      ...(canEditYijiId
+        ? {
+            yiji_restaurant_id: blank(values.yiji_restaurant_id),
+            sarapos_outlet_id: blank(values.sarapos_outlet_id),
+          }
+        : {}),
       brand: blank(values.brand),
       status: values.status,
     };
