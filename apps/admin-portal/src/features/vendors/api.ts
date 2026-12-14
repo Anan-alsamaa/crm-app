@@ -74,9 +74,10 @@ export const VENDOR_INTEGRATION_FIELDS = [
  * Directus refuses a whole query that names one more - so the late-orders
  * report (WeCare Admin) must not borrow the Vendors page's full read.
  */
-export function useVendorDirectory() {
+export function useVendorDirectory(enabled = true) {
   return useQuery({
     queryKey: ['vendors', 'display'],
+    enabled,
     queryFn: () =>
       directus.request(
         readItems('vendors', {
@@ -147,9 +148,28 @@ export function useDeleteVendor() {
  * apart, a vendor column that cannot load shows a dash and nothing else
  * notices. NULL (pre-MV-1, not yet backfilled) also shows a dash.
  */
-export function useRecordVendorNames(collection: 'brands' | 'stores') {
+/**
+ * Each record's vendor ID, for the Administrator's Vendor dropdown on the
+ * store form (owner, 2026-12-14). Only fetched for the Administrator.
+ */
+export function useRecordVendorIds(collection: 'brands' | 'stores', enabled: boolean) {
+  return useQuery({
+    queryKey: ['record-vendor-ids', collection],
+    enabled,
+    retry: false,
+    queryFn: async () => {
+      const rows = (await directus.request(
+        readItems(collection, { limit: -1, fields: ['id', 'vendor'] as never }),
+      )) as Array<{ id: string; vendor?: string | null }>;
+      return new Map(rows.map((r) => [r.id, r.vendor ?? null]));
+    },
+  });
+}
+
+export function useRecordVendorNames(collection: 'brands' | 'stores', enabled = true) {
   return useQuery({
     queryKey: ['record-vendor-names', collection],
+    enabled,
     retry: false,
     staleTime: 5 * 60_000,
     queryFn: async () => {

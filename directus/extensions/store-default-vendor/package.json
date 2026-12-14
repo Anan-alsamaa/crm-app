@@ -1,0 +1,12 @@
+{
+  "name": "directus-extension-store-default-vendor",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A store created without a vendor gets the Yiji vendor; only the Administrator chooses one.",
+  "directus:extension": {
+    "type": "hook",
+    "path": "index.js",
+    "source": "index.js",
+    "host": "^11.0.0"
+  }
+}

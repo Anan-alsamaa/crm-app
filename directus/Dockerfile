@@ -50,6 +50,7 @@ COPY directus/extensions/coupon-terms-guard/      /directus/extensions/coupon-te
 COPY directus/extensions/lock-project-owner/      /directus/extensions/lock-project-owner/
 COPY directus/extensions/notify-on-change/        /directus/extensions/notify-on-change/
 COPY directus/extensions/solve-clock/             /directus/extensions/solve-clock/
+COPY directus/extensions/store-default-vendor/    /directus/extensions/store-default-vendor/
 COPY directus/extensions/super-header-interface/  /directus/extensions/super-header-interface/
 
 # The schema snapshot, so `directus schema apply` can run inside the container
@@ -65,7 +66,7 @@ USER node
 # production as a feature that quietly does not exist. `test -f` on each entry
 # point is cheap and catches a bad COPY path immediately.
 RUN set -eu; \
-    for ext in app-roles-sync cast-custom-field-value coupon-terms-guard lock-project-owner notify-on-change solve-clock; do \
+    for ext in app-roles-sync cast-custom-field-value coupon-terms-guard lock-project-owner notify-on-change solve-clock store-default-vendor; do \
       test -f "/directus/extensions/$ext/index.js" || { echo "MISSING: $ext/index.js"; exit 1; }; \
     done; \
     test -f /directus/extensions/super-header-interface/dist/index.js \

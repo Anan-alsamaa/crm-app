@@ -35,6 +35,13 @@ vi.mock('../src/features/restaurants/api.js', () => api);
 // MV-1: the read-only Vendor column has its own query; answer it with nothing.
 vi.mock('../src/features/vendors/api.js', () => ({
   useRecordVendorNames: () => ({ data: new Map([['s1', 'Yiji']]) }),
+  useRecordVendorIds: () => ({ data: new Map([['s1', 'v-yiji']]) }),
+  useVendorDirectory: () => ({
+    data: [
+      { id: 'v-yiji', name: 'Yiji' },
+      { id: 'v-two', name: 'Second vendor' },
+    ],
+  }),
 }));
 
 /**
@@ -45,6 +52,7 @@ const session = vi.hoisted(() => ({ user: { admin_access: true } as { admin_acce
 vi.mock('../src/lib/auth/AuthContext.js', () => ({
   useAuth: () => ({
     ...session,
+    isOwner: session.user.admin_access,
     can: (key: string) => (key === 'edit_yiji_branch_id' ? session.user.admin_access : true),
   }),
 }));
@@ -299,6 +307,40 @@ describe('StoresPage', () => {
     const sent = update.mutateAsync.mock.calls[0]![0] as Record<string, unknown>;
     expect(sent).toHaveProperty('yiji_restaurant_id');
     expect(sent).toHaveProperty('sarapos_outlet_id');
+  });
+
+  /* Owner, 2026-12-14: the vendor is the Administrator's to see and choose;
+     everyone else's stores take the default (Yiji) on the server. */
+  it('the Administrator sees the Vendor column and picks a vendor', async () => {
+    const update = mutation();
+    api.useUpdateStore.mockReturnValue(update);
+    const user = userEvent.setup({ delay: null });
+    renderPage(<StoresPage />);
+    expect(screen.getByRole('columnheader', { name: 'Vendor' })).toBeInTheDocument();
+    await user.click(screen.getByText('Masief Plaza'));
+    const dialog = await screen.findByRole('dialog');
+    const select = within(dialog).getByLabelText('Vendor');
+    expect(select).toHaveValue('v-yiji');
+    await user.selectOptions(select, 'v-two');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(update.mutateAsync).toHaveBeenCalled());
+    expect(update.mutateAsync.mock.calls[0]![0]).toMatchObject({ vendor: 'v-two' });
+  });
+
+  it('below Administrator there is no Vendor column, no Vendor field, and none is sent', async () => {
+    session.user = { admin_access: false };
+    const create = mutation();
+    api.useCreateStore.mockReturnValue(create);
+    const user = userEvent.setup({ delay: null });
+    renderPage(<StoresPage />);
+    expect(screen.queryByRole('columnheader', { name: 'Vendor' })).toBeNull();
+    await user.click(screen.getAllByText('Add store')[0]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText('Vendor')).toBeNull();
+    await user.type(within(dialog).getByLabelText(/Store name/), 'New branch');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(create.mutateAsync).toHaveBeenCalled());
+    expect(create.mutateAsync.mock.calls[0]![0]).not.toHaveProperty('vendor');
   });
 
   it('opens the edit drawer prefilled from a row', async () => {
