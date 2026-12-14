@@ -844,6 +844,19 @@ export interface ConversationPatch {
   assigned_team?: string | null;
 }
 
+/**
+ * The patch for a status change. Solving stamps WHEN; anything else clears
+ * it, so a reopened chat carries no solve time that never happened. Bulk
+ * solve used to send the status alone, and 18 prod chats were left Solved
+ * with no solved time - invisible to every solve-time report (owner,
+ * 2026-12-14). The toolbar's Solve button does the same.
+ */
+export function statusPatch(status: ConversationStatus, now = new Date()): ConversationPatch {
+  return status === 'solved'
+    ? { status, solved_at: now.toISOString() }
+    : { status, solved_at: null };
+}
+
 export function useUpdateConversation() {
   const qc = useQueryClient();
   return useMutation({
