@@ -84,6 +84,8 @@ interface ConversationRow {
   last_order_id: string | null;
   /** 'agent' when an agent opened the chat (owner, 2026-10-07). */
   initiated_by: string | null;
+  /** Assigned while logged out: solve time starts at their login (2026-12-14). */
+  solve_clock_from?: string | null;
 }
 
 interface MessageRow {
@@ -214,6 +216,7 @@ export function useChatTimings(filters: PerformanceFilters) {
           firstAgentBy: r.firstAgentBy,
           firstAgentAt: r.firstAgentAt,
           solvedAt: r.solvedAt,
+          solveClockFrom: r.solveClockFrom,
           startedAt: r.startedAt,
           customer: c.contact?.name ?? c.contact?.phone ?? null,
           orderId: c.last_order_id,

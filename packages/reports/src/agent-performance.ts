@@ -37,6 +37,13 @@ export interface ChatTiming {
   /** ISO time the chat was marked solved. Null while it is still open. */
   solvedAt: string | null;
   /**
+   * Solve time starts no earlier than this (owner, 2026-12-14). Set when the
+   * chat was assigned to an agent who was LOGGED OUT: they only learn of it
+   * when they log in, so their clock starts at that login. Absent/null = the
+   * customer's first message, as always.
+   */
+  solveClockFrom?: string | null;
+  /**
    * True when the auto-assignment ladder passed this chat on before anybody
    * answered it. Absent is treated as false.
    *
@@ -208,7 +215,11 @@ export function timeToSolveSec(
   hours: SlaBusinessHours | null | undefined = c.businessHours,
 ): number | null {
   if (!c.firstCustomerAt || !c.solvedAt) return null;
-  return positiveOrNull(secondsBetween(c.firstCustomerAt, c.solvedAt, hours));
+  const from =
+    c.solveClockFrom && Date.parse(c.solveClockFrom) > Date.parse(c.firstCustomerAt)
+      ? c.solveClockFrom
+      : c.firstCustomerAt;
+  return positiveOrNull(secondsBetween(from, c.solvedAt, hours));
 }
 
 /**

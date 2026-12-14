@@ -122,6 +122,8 @@ interface RawConversation {
   last_order_id: string | null;
   /** 'agent' when an agent opened the chat (owner, 2026-10-07). */
   initiated_by?: string | null;
+  /** Assigned while logged out: solve time starts at their login (2026-12-14). */
+  solve_clock_from?: string | null;
 }
 
 interface RawCsat {
@@ -799,6 +801,7 @@ async function loadAgentReport(
                   { contact: ['id', 'name', 'phone', 'email'] },
                   'last_order_id',
                   'initiated_by',
+                  'solve_clock_from',
                 ],
                 limit: -1,
                 sort: ['-date_created'],
@@ -1040,6 +1043,7 @@ async function loadAgentReport(
                   { contact: ['id', 'name', 'phone', 'email'] },
                   'last_order_id',
                   'initiated_by',
+                  'solve_clock_from',
                 ],
                 limit: -1,
               }),
@@ -1356,6 +1360,7 @@ async function loadAgentReport(
           firstAgentAt: r.firstAgentAt,
           firstAgentBy: realAgentId(r.firstAgentBy),
           solvedAt: r.solvedAt,
+          solveClockFrom: r.solveClockFrom,
           passedOn: handoff?.passedOn ?? false,
           takenBy: handoff?.takenBy ?? null,
           // Agent-started chats: measured from the customer's reply, and one

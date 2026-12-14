@@ -127,6 +127,7 @@ export function useChatTimings(filters: PerformanceFilters, enabled = true) {
         solved_at: string | null;
         date_created: string | null;
         initiated_by: string | null;
+        solve_clock_from?: string | null;
         last_order_id?: string | null;
         contact: { id: string; name: string | null; phone: string | null } | null;
       }>('conversations', {
@@ -138,6 +139,7 @@ export function useChatTimings(filters: PerformanceFilters, enabled = true) {
           'solved_at',
           'date_created',
           'initiated_by',
+          'solve_clock_from',
           'last_order_id',
           { contact: ['id', 'name', 'phone'] },
         ],
@@ -274,6 +276,7 @@ export function useChatTimings(filters: PerformanceFilters, enabled = true) {
           firstAgentAt: r.firstAgentAt,
           firstAgentBy: r.firstAgentBy,
           solvedAt: r.solvedAt,
+          solveClockFrom: r.solveClockFrom,
           // Carried so a chat nobody ever wrote in still lands on a day in the
           // trend instead of vanishing from it.
           startedAt: r.startedAt,
