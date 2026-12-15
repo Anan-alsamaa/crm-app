@@ -89,6 +89,11 @@ export interface RoutingDeps {
      */
     agentsByLoad(teamId: string | null): Promise<string[]>;
     /**
+     * True while the agent owns an open chat nobody has answered yet. A pool
+     * claim waits until it is false: one waiting chat at a time.
+     */
+    owesFirstReply(agentId: string): Promise<boolean>;
+    /**
      * Append the outcome of one offer. This is the ONLY place the system learns
      * that an agent was given a conversation and did not answer it — the ladder
      * silently moves on, so without a record "missed" is unmeasurable after the
@@ -554,6 +559,56 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
       to: agent,
       immediate: job.immediate === true,
     });
+    return;
+  }
+
+  /*
+   * CLAIM - hand ONE waiting chat from the shared pool to an online agent
+   * (owner, 15 Dec 2026: "could be assigned to the first agent online, but one
+   * by one, the time shouldn't start all at once").
+   *
+   * Queued by the gateway when an agent signs in, replies, or solves or moves
+   * a chat. Everything is re-checked here, because the chat may have been
+   * taken in the meantime and the agent may already have left: still open,
+   * still unowned, the agent still signed in, eligible for this chat (routing
+   * roster, and its team), and NOT still owing a first reply on another chat.
+   * Anything else stands down without a write. Then it is an ordinary
+   * assignment, with the usual 60 s before the ladder moves on.
+   */
+  if (job.stage === 'claim') {
+    const agent = job.claimAgentId;
+    if (!agent || convo.assigned_agent) {
+      log('routing: claim - already owned, standing down', { id: convo.id, agent });
+      return;
+    }
+    if (!eligible.includes(agent) || !(await isSignedIn(redis, agent))) {
+      log('routing: claim - agent not eligible or no longer online, standing down', {
+        id: convo.id,
+        agent,
+      });
+      return;
+    }
+    /* One at a time: the next waiting chat comes once this one is answered. */
+    if (await directus.owesFirstReply(agent)) {
+      log('routing: claim - agent still owes a first reply, the next chat waits', {
+        id: convo.id,
+        agent,
+      });
+      return;
+    }
+    await redis.del(pooledKey(convo.id)).catch(() => undefined);
+    await assignAndNotify(deps, convo.id, agent, 'A customer is waiting. Open the chat to reply.');
+    const outbound = await directus.countOutboundMessages(convo.id);
+    await schedule(
+      {
+        conversationId: convo.id,
+        stage: 'escalate',
+        attemptedAgentIds: [agent],
+        outboundCountAtSchedule: outbound,
+      },
+      ROUTING_FIRST_WAIT_MS,
+    );
+    log('routing: claimed from the pool by an agent who came online', { id: convo.id, agent });
     return;
   }
 

@@ -54,6 +54,8 @@ function deps(over: {
   supervisors?: string[];
   /** Shared Redis keys, so a sequence of jobs can see each other's markers. */
   keys?: Set<string>;
+  /** The agent still owes a first reply on a chat they own. */
+  owes?: boolean;
 }) {
   const assign = vi.fn().mockResolvedValue(undefined);
   const schedule = vi.fn().mockResolvedValue(undefined);
@@ -85,6 +87,7 @@ function deps(over: {
         agentsByLoad,
         recordOutcome,
         supervisorIds,
+        owesFirstReply: vi.fn().mockResolvedValue(over.owes ?? false),
       },
       schedule,
       notify,
@@ -1192,5 +1195,94 @@ describe('an agent typing a reply keeps the chat', () => {
       t.d,
     );
     expect(t.recordOutcome).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'missed' }));
+  });
+});
+
+/*
+ * THE FIRST AGENT WHO COMES ONLINE TAKES THE WAITING CHATS (owner, 15 Dec
+ * 2026): "the long term right procedure is to hand it to the first agent who
+ * comes online". With nobody online a chat waits in the shared pool; the
+ * gateway queues one `claim` per waiting chat when an agent signs in, and this
+ * stage re-checks everything before handing it over.
+ */
+describe('claim: an agent came online and the pool has chats waiting', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const unowned = { id: 'c1', assigned_agent: null, assigned_team: null, status: 'open' };
+
+  it('hands a waiting chat to the agent who just came online, with the usual 60 s timer', async () => {
+    const { d, assign, schedule, notify } = deps({
+      online: ['sara'],
+      roster: ['sara'],
+      convo: unowned,
+      outbound: 2,
+    });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).toHaveBeenCalledWith('c1', 'sara');
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ recipientId: 'sara' }));
+    expect(schedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: 'escalate',
+        attemptedAgentIds: ['sara'],
+        outboundCountAtSchedule: 2,
+      }),
+      ROUTING_FIRST_WAIT_MS,
+    );
+  });
+
+  it('takes a chat the ladder already released to everyone', async () => {
+    const keys = new Set(['routing:pooled:c1']);
+    const { d, assign } = deps({ online: ['sara'], roster: ['sara'], convo: unowned, keys });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).toHaveBeenCalledWith('c1', 'sara');
+  });
+
+  it('leaves a chat somebody already took', async () => {
+    const { d, assign, schedule } = deps({
+      online: ['sara'],
+      roster: ['sara', 'nada'],
+      convo: { ...unowned, assigned_agent: 'nada' },
+    });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).not.toHaveBeenCalled();
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('leaves a solved chat', async () => {
+    const { d, assign } = deps({
+      online: ['sara'],
+      roster: ['sara'],
+      convo: { ...unowned, status: 'solved' },
+    });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('does nothing if the agent signed out again before the job ran', async () => {
+    const { d, assign } = deps({ online: [], roster: ['sara'], convo: unowned });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('ONE AT A TIME: no second waiting chat while the agent owes a first reply', async () => {
+    // Owner, 15 Dec 2026: "one by one, the time shouldn't start all at once".
+    const { d, assign, schedule } = deps({
+      online: ['sara'],
+      roster: ['sara'],
+      convo: unowned,
+      owes: true,
+    });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'sara' }), d);
+    expect(assign).not.toHaveBeenCalled();
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('never gives a chat to someone outside its team, or outside the routing roster', async () => {
+    const { d, assign } = deps({
+      online: ['supervisor'],
+      roster: ['day-1'],
+      convo: { ...unowned, assigned_team: 'day-shift' },
+    });
+    await handleRouting(job({ stage: 'claim', claimAgentId: 'supervisor' }), d);
+    expect(assign).not.toHaveBeenCalled();
   });
 });

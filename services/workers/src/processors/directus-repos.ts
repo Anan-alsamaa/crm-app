@@ -492,6 +492,28 @@ export function createRoutingRepo(client: YijiDirectusClient) {
      * and cancel the escalation of a chat no person has touched — the ladder
      * standing down exactly when it is needed.
      */
+    /**
+     * Does this agent still owe a first reply on an open chat they own? The
+     * pool hands out ONE waiting chat at a time (owner, 15 Dec 2026), so the
+     * next is given only once this is false. A person's first reply is what
+     * sets `first_responded_at`; the automatic welcome does not.
+     */
+    async owesFirstReply(agentId: string) {
+      const rows = (await client.request(
+        readItems('conversations' as never, {
+          filter: {
+            assigned_agent: { _eq: agentId },
+            status: { _eq: 'open' },
+            first_responded_at: { _null: true },
+            archived_at: { _null: true },
+          },
+          fields: ['id'],
+          limit: 1,
+        }) as never,
+      )) as Array<{ id: string }>;
+      return rows.length > 0;
+    },
+
     async countOutboundMessages(conversationId: string) {
       const rows = (await client.request(
         readItems('messages' as never, {
