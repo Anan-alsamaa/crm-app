@@ -1374,6 +1374,28 @@ export class GatewayDirectus {
     return rows.map((r) => r.id);
   }
 
+  /**
+   * Chats waiting in the shared pool: open, owned by nobody, not archived, with
+   * customer activity since `sinceIso`. Oldest first, so the customer who has
+   * waited longest is handed over first.
+   */
+  async listWaitingPoolConversationIds(sinceIso: string, limit = 1): Promise<string[]> {
+    const rows = (await this.client.request(
+      readItems('conversations', {
+        filter: {
+          status: { _eq: 'open' },
+          assigned_agent: { _null: true },
+          archived_at: { _null: true },
+          last_message_at: { _gte: sinceIso },
+        },
+        fields: ['id'],
+        sort: ['last_message_at'],
+        limit,
+      }),
+    )) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
+  }
+
   /** Conversations an agent may see (assigned to them or unassigned). */
   async listAgentConversationIds(agentId: string): Promise<string[]> {
     const rows = (await this.client.request(
