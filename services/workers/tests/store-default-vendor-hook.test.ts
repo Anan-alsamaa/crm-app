@@ -1,40 +1,63 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error - a plain-JS Directus hook, no types
 import hook, {
-  withDefaultVendor,
+  applyDefaultVendor,
 } from '../../../directus/extensions/store-default-vendor/index.js';
 
 /**
- * Owner, 2026-12-14: only the Administrator chooses a store's vendor; every
- * other new store gets Yiji by default (two prod stores had landed with none).
+ * Owner, 2026-12-14: a store, brand or notification rule saved without a
+ * vendor gets Yiji by default.
+ *
+ * 15 Dec 2026: it must run AFTER the save. As a create filter it added
+ * `vendor` to the payload before Directus checked field permissions, so a
+ * WeCare Supervisor (no write access to `vendor`) could not save any store.
  */
 type Row = Record<string, unknown>;
 
-/** Just the knex chain the hook uses: where(fn) -> orderBy -> first. */
-function fakeDb(vendors: Row[]) {
-  return () => {
-    let rows = vendors;
+/** The knex chains the hook uses: vendors lookup, and the guarded update. */
+function fakeDb(vendors: Row[], rows: Row[] = []) {
+  const db = (table: string) => {
+    if (table === 'vendors') {
+      let list = vendors;
+      const q = {
+        where(fn: (b: unknown) => void) {
+          const preds: Array<(r: Row) => boolean> = [];
+          const b = {
+            where: (c: string, v: unknown) => (preds.push((r) => r[c] === v), b),
+            orWhereNull: (c: string) => (preds.push((r) => r[c] == null), b),
+          };
+          fn(b);
+          list = list.filter((r) => preds.some((p) => p(r)));
+          return q;
+        },
+        orderBy() {
+          list = [...list].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+          return q;
+        },
+        async first() {
+          return list[0];
+        },
+      };
+      return q;
+    }
+    let target = rows.filter((r) => r.table === table);
     const q = {
-      where(fn: (b: { where: (c: string, v: unknown) => unknown }) => void) {
-        const preds: Array<(r: Row) => boolean> = [];
-        const b = {
-          where: (c: string, v: unknown) => (preds.push((r) => r[c] === v), b),
-          orWhereNull: (c: string) => (preds.push((r) => r[c] == null), b),
-        };
-        fn(b as never);
-        rows = rows.filter((r) => preds.some((p) => p(r)));
+      where(c: string, v: unknown) {
+        target = target.filter((r) => r[c] === v);
         return q;
       },
-      orderBy() {
-        rows = [...rows].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      whereNull(c: string) {
+        target = target.filter((r) => r[c] == null);
         return q;
       },
-      async first() {
-        return rows[0];
+      async update(patch: Row) {
+        target.forEach((r) => Object.assign(r, patch));
+        return target.length;
       },
     };
     return q;
   };
+  return db;
 }
 
 const VENDORS: Row[] = [
@@ -44,34 +67,60 @@ const VENDORS: Row[] = [
 ];
 
 describe('store-default-vendor hook', () => {
-  it('a store created without a vendor gets the Yiji vendor', async () => {
-    expect(await withDefaultVendor({ name: 'Faisaliyah Taif' }, fakeDb(VENDORS))).toEqual({
-      name: 'Faisaliyah Taif',
-      vendor: 'v-yiji',
-    });
+  it('a store saved without a vendor gets the Yiji vendor, written after the save', async () => {
+    const store = { table: 'stores', id: 's1', vendor: null };
+    expect(
+      await applyDefaultVendor(
+        'stores',
+        { name: 'Faisaliyah Taif' },
+        's1',
+        fakeDb(VENDORS, [store]),
+      ),
+    ).toBe(true);
+    expect(store.vendor).toBe('v-yiji');
   });
 
   it('never picks Yiji v2 or a mock vendor; a NULL platform reads as yiji', async () => {
-    const db = fakeDb([
-      { id: 'a-mock', platform: 'mock' },
-      { id: 'b-legacy', platform: null },
-    ]);
-    expect((await withDefaultVendor({ name: 'x' }, db)).vendor).toBe('b-legacy');
+    const store = { table: 'stores', id: 's1', vendor: null };
+    const db = fakeDb(
+      [
+        { id: 'a-mock', platform: 'mock' },
+        { id: 'b-legacy', platform: null },
+      ],
+      [store],
+    );
+    await applyDefaultVendor('stores', {}, 's1', db);
+    expect(store.vendor).toBe('b-legacy');
   });
 
-  it("the Administrator's chosen vendor is kept", async () => {
-    expect((await withDefaultVendor({ vendor: 'v-two' }, fakeDb(VENDORS))).vendor).toBe('v-two');
+  it('a chosen vendor is kept', async () => {
+    const store = { table: 'stores', id: 's1', vendor: 'v-two' };
+    expect(
+      await applyDefaultVendor('stores', { vendor: 'v-two' }, 's1', fakeDb(VENDORS, [store])),
+    ).toBe(false);
+    expect(store.vendor).toBe('v-two');
   });
 
-  it('no Yiji vendor at all: the payload passes unchanged', async () => {
-    const p = { name: 'x' };
-    expect(await withDefaultVendor(p, fakeDb([{ id: 'm', platform: 'mock' }]))).toBe(p);
+  it('never overwrites a vendor that is already on the row', async () => {
+    const store = { table: 'stores', id: 's1', vendor: 'v-two' };
+    await applyDefaultVendor('stores', {}, 's1', fakeDb(VENDORS, [store]));
+    expect(store.vendor).toBe('v-two');
   });
 
-  it('registers on store create and never blocks the save', async () => {
-    const reg: Record<string, (p: unknown) => Promise<unknown>> = {};
+  it('no Yiji vendor at all: nothing is written', async () => {
+    const store = { table: 'stores', id: 's1', vendor: null };
+    await applyDefaultVendor('stores', {}, 's1', fakeDb([{ id: 'm', platform: 'mock' }], [store]));
+    expect(store.vendor).toBeNull();
+  });
+
+  it('is an ACTION (after the save), never a filter, and a failure never throws', async () => {
+    const actions: Record<string, (m: unknown) => Promise<unknown>> = {};
+    const filters: string[] = [];
     hook(
-      { filter: (e: string, f: never) => (reg[e] = f) },
+      {
+        action: (e: string, f: never) => (actions[e] = f),
+        filter: (e: string) => filters.push(e),
+      },
       {
         database: () => {
           throw new Error('db down');
@@ -79,10 +128,11 @@ describe('store-default-vendor hook', () => {
         logger: { warn: () => {} },
       },
     );
-    const p = { name: 'x' };
-    expect(await reg['stores.items.create']!(p)).toBe(p);
-    // Brands and branch-notification rules get the same default.
-    expect(Object.keys(reg).sort()).toEqual([
+    expect(filters).toEqual([]);
+    await expect(
+      actions['stores.items.create']!({ payload: { name: 'x' }, key: 's1' }),
+    ).resolves.toBeUndefined();
+    expect(Object.keys(actions).sort()).toEqual([
       'brands.items.create',
       'store_notify_rules.items.create',
       'stores.items.create',
