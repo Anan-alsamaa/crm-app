@@ -347,6 +347,8 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     }
     return p;
   }
+  /** The join keys to outside systems, and the vendor: `edit_yiji_branch_id`. */
+  const STORE_INTEGRATION_FIELDS = ['yiji_restaurant_id', 'sarapos_outlet_id', 'vendor'];
   const STORE_FIELDS_NO_YIJI_ID = [
     'code',
     'name',
@@ -802,7 +804,13 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     manage_teams: [...crud('teams')],
     // The SaraPOS outlet id rides on the same switch: both are join keys to an
     // outside system, and a wrong one silently misroutes rather than errors.
-    edit_yiji_branch_id: [g('stores', 'update', {}, ['yiji_restaurant_id', 'sarapos_outlet_id'])],
+    // And the store's vendor, on create as well as edit (owner, 15 Dec 2026:
+    // the WeCare Supervisor adds a branch with its Yiji id, SaraPOS id and
+    // vendor). A store saved without a vendor still gets Yiji by default.
+    edit_yiji_branch_id: [
+      g('stores', 'create', {}, STORE_INTEGRATION_FIELDS),
+      g('stores', 'update', {}, STORE_INTEGRATION_FIELDS),
+    ],
     manage_store_notifications: [...crud('store_notify_rules')],
     manage_notification_defaults: [
       g('app_settings', 'create', {}, null, ORG_NOTIFICATION_DEFAULTS),
@@ -1749,7 +1757,10 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     wascompensated: 'compensated',
     wasnotcompensated: 'notcompensated',
   };
-  const vocabKey = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const vocabKey = (s) =>
+    String(s ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
   const VOCAB_FIELDS = {
     coupon_approvals: [['issuing_side', 'issuing_side', 'Issuing side']],
     compensation_rules: [['issuing_side', 'issuing_side', 'Issuing side']],
@@ -1797,7 +1808,14 @@ export default ({ filter, action }, { services, database, getSchema, logger }) =
     try {
       const keys = listOf(meta.keys);
       const rows = await database('coupon_approvals').whereIn('id', keys).select('ticket');
-      const ticketIds = [...new Set(rows.map((r) => r.ticket).filter(Boolean).map(String))];
+      const ticketIds = [
+        ...new Set(
+          rows
+            .map((r) => r.ticket)
+            .filter(Boolean)
+            .map(String),
+        ),
+      ];
       if (!ticketIds.length) return;
       const schema = await getSchema();
       const tickets = new services.ItemsService('tickets', { schema, accountability: null });
