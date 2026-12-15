@@ -120,15 +120,7 @@ export const RoutingJob = z.object({
    * stayed pinned to them for ever — the customer's next message did not
    * rescue it either.
    */
-  stage: z.enum(['assign', 'escalate', 'broadcast', 'reclaim', 'claim']),
-  /**
-   * `claim` only: the agent who just came ONLINE (owner, 15 Dec 2026: hand a
-   * waiting chat "to the first agent who comes online"). The gateway queues one
-   * claim per chat waiting in the shared pool; the job re-checks that the chat
-   * is still open and unowned and that this agent is still signed in and
-   * eligible before taking it.
-   */
-  claimAgentId: z.string().optional(),
+  stage: z.enum(['assign', 'escalate', 'broadcast', 'reclaim']),
   /**
    * Who owned it when the disconnect was noticed (`reclaim` only).
    *
