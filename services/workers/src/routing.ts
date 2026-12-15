@@ -83,11 +83,9 @@ export interface RoutingDeps {
      * is their count of open conversations. Scoped to `teamId` when the chat
      * carries one.
      *
-     * This is the offline fallback: presence answers "who is here", this
-     * answers "who should have it anyway". Ordering by load rather than at
-     * random matters because the fallback fires exactly when the team is
-     * thinnest — out of hours — and a random pick concentrates a night's
-     * backlog on whoever the shuffle favours.
+     * Routing walks this list and takes the first agent who is ONLINE, so
+     * the most free agent who is here gets the chat. Nobody online means
+     * nobody: the chat waits in the shared pool.
      */
     agentsByLoad(teamId: string | null): Promise<string[]>;
     /**
@@ -254,9 +252,18 @@ async function nextAgent(
   const onlineHit = eligible.find((id) => !skip.has(id) && allowed.has(id) && online.has(id));
   if (onlineHit) return onlineHit;
 
-  // Nobody online (or nobody online on this team). `eligible` is already
-  // ordered least-loaded first.
-  return eligible.find((id) => !skip.has(id)) ?? null;
+  /*
+   * NOBODY ONLINE: NOBODY (owner, 15 Dec 2026: "the chat must be assigned as
+   * per the mechanism only to the most free agent who is online").
+   *
+   * This used to fall back to the least-loaded agent whether or not they were
+   * signed in. Chat 3ae8fcfd went to Naif at 10:10, seven hours after his
+   * shift; Nada answered it and it still was not hers, so it dropped out of her
+   * list. Returning null leaves the chat in the shared pool: every agent sees
+   * it and the first reply takes it. Giving a chat to an OFFLINE colleague is a
+   * manual decision only - the night agent handing over to the morning shift.
+   */
+  return null;
 }
 
 /**
@@ -613,9 +620,13 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
       }
       const chosen = await nextAgent(redis, [], eligible, owner);
       if (!chosen) {
-        log('routing: NO ELIGIBLE AGENTS for a new session - left with its owner', {
+        /* Nobody online, the owner included (an online owner is preferred
+           above). Left with a signed-out owner the chat is hidden from everyone
+           who is here, so it goes to the shared pool instead. */
+        await directus.assign(convo.id, null);
+        log('routing: new session, owner signed out and nobody online - released to the pool', {
           id: convo.id,
-          agent: owner,
+          previous: owner,
           team: convo.assigned_team,
         });
         return;
@@ -657,10 +668,10 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
     }
     const agent = await nextAgent(redis, job.attemptedAgentIds, eligible);
     if (!agent) {
-      // No agents exist at all (or none on the team). Nothing to assign to —
-      // this is a configuration problem, not a routing decision, so say so
-      // rather than silently leaving a chat nobody owns.
-      log('routing: NO ELIGIBLE AGENTS — conversation left unowned', {
+      // Nobody eligible is online (or no agents exist at all). The chat stays
+      // in the shared pool, where every agent sees it and the first reply
+      // takes it.
+      log('routing: nobody online - conversation left in the shared pool', {
         id: convo.id,
         team: convo.assigned_team,
       });
