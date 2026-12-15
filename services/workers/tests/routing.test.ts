@@ -116,13 +116,28 @@ describe('auto-assignment ladder', () => {
       );
     });
 
-    it('assigns to the LEAST LOADED agent when nobody is online', async () => {
-      // It used to leave the chat unassigned here. A chat with an owner who is
-      // away is found when they log in; a chat with no owner is found by
-      // nobody, which is the failure the whole ladder exists to prevent.
-      const { d, assign } = deps({ online: [], roster: ['quietest', 'busiest'] });
+    it('leaves a new chat in the shared pool when NOBODY is online (owner, 15 Dec 2026)', async () => {
+      // Automatic assignment goes to online agents only. It used to fall back
+      // to the least-loaded agent even when they were signed out: chat 3ae8fcfd
+      // went to Naif at 10:10, seven hours after his shift ended, and Nada's
+      // replies never made it hers. Unowned, every agent sees it and the first
+      // reply takes it. Handing a chat to an offline colleague stays a MANUAL
+      // decision (the night-to-morning handover).
+      const { d, assign, schedule } = deps({ online: [], roster: ['quietest', 'busiest'] });
       await handleRouting(job(), d);
-      expect(assign).toHaveBeenCalledWith('c1', 'quietest');
+      expect(assign).not.toHaveBeenCalledWith('c1', 'quietest');
+      expect(assign).not.toHaveBeenCalledWith('c1', 'busiest');
+      expect(schedule).not.toHaveBeenCalled();
+    });
+
+    it('a new session whose owner is signed out goes to the pool when nobody is online', async () => {
+      const { d, assign } = deps({
+        online: [],
+        roster: ['owner', 'colleague'],
+        convo: { id: 'c1', assigned_agent: 'owner', assigned_team: null, status: 'open' },
+      });
+      await handleRouting(job({ sessionStarted: true }), d);
+      expect(assign).toHaveBeenCalledWith('c1', null);
     });
 
     it('says so loudly when there is no agent at all to assign to', async () => {
@@ -393,9 +408,10 @@ describe('auto-assignment ladder', () => {
         convo: { id: 'c1', assigned_agent: null, assigned_team: 'day-shift', status: 'open' },
       });
       await handleRouting(job(), d);
-      // Nobody on the team is online, so it falls back to the team's own
-      // least-loaded member — never to the passer-by.
-      expect(assign).toHaveBeenCalledWith('c1', 'day-1');
+      // Nobody on the team is online: never the passer-by, and never an
+      // offline team member either - it waits in the pool, where the team's
+      // own view shows it.
+      expect(assign).not.toHaveBeenCalled();
     });
 
     it('asks for the whole roster when the chat has no team', async () => {
