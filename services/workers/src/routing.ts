@@ -557,6 +557,47 @@ export async function handleRouting(job: RoutingJob, deps: RoutingDeps): Promise
     return;
   }
 
+  /*
+   * CLAIM - an agent came online and this chat was waiting in the shared pool
+   * (owner, 15 Dec 2026: "the long term right procedure is to hand it to the
+   * first agent who comes online").
+   *
+   * Queued by the gateway when an agent signs in. Everything is re-checked
+   * here, because the chat may have been taken in the meantime and the agent
+   * may already have left: still open, still unowned, the agent still signed
+   * in, and eligible for this chat (routing roster, and its team). Anything
+   * else stands down without a write. Then it is an ordinary assignment, with
+   * the usual 60 s before the ladder moves on.
+   */
+  if (job.stage === 'claim') {
+    const agent = job.claimAgentId;
+    if (!agent || convo.assigned_agent) {
+      log('routing: claim - already owned, standing down', { id: convo.id, agent });
+      return;
+    }
+    if (!eligible.includes(agent) || !(await isSignedIn(redis, agent))) {
+      log('routing: claim - agent not eligible or no longer online, standing down', {
+        id: convo.id,
+        agent,
+      });
+      return;
+    }
+    await redis.del(pooledKey(convo.id)).catch(() => undefined);
+    await assignAndNotify(deps, convo.id, agent, 'A customer is waiting. Open the chat to reply.');
+    const outbound = await directus.countOutboundMessages(convo.id);
+    await schedule(
+      {
+        conversationId: convo.id,
+        stage: 'escalate',
+        attemptedAgentIds: [agent],
+        outboundCountAtSchedule: outbound,
+      },
+      ROUTING_FIRST_WAIT_MS,
+    );
+    log('routing: claimed from the pool by an agent who came online', { id: convo.id, agent });
+    return;
+  }
+
   if (job.stage === 'assign') {
     // A new session starts the pool question afresh.
     if (job.sessionStarted) await redis.del(pooledKey(convo.id)).catch(() => undefined);
