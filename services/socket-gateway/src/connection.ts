@@ -265,41 +265,6 @@ export async function reclaimConversationsOf(
   return ids.length;
 }
 
-/** How far back a waiting chat still counts as waiting for the next agent. */
-const POOL_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Hand the chats waiting in the shared pool to an agent who just came online
- * (owner, 15 Dec 2026: "the long term right procedure is to hand it to the
- * first agent who comes online").
- *
- * Routing only assigns online agents, so a chat that arrives while nobody is
- * online waits unowned. This queues one `claim` per such chat with recent
- * customer activity; the job decides, re-checking ownership, presence and
- * eligibility when it runs. Best-effort: a failure must never stop an agent
- * connecting.
- */
-export async function claimPoolFor(
-  agentId: string,
-  deps: Pick<ConnectionDeps, 'directus' | 'producer' | 'logger'>,
-  now: Date = new Date(),
-): Promise<number> {
-  const since = new Date(now.getTime() - POOL_CLAIM_WINDOW_MS).toISOString();
-  const ids = await deps.directus.listWaitingPoolConversationIds(since);
-  if (ids.length === 0) return 0;
-  for (const conversationId of ids) {
-    await deps.producer.enqueueRouting({
-      conversationId,
-      stage: 'claim',
-      claimAgentId: agentId,
-      attemptedAgentIds: [],
-      outboundCountAtSchedule: 0,
-    });
-  }
-  deps.logger.info({ agentId, count: ids.length }, 'agent came online - claiming waiting chats');
-  return ids.length;
-}
-
 /**
  * Tell every customer how many agents are available.
  *
@@ -654,12 +619,6 @@ export function registerConnection(deps: ConnectionDeps): void {
        */
       if (isRoutable(data) && agentPresence.add(socket.id, data.agentId)) {
         broadcastAgentPresence(io, deps);
-        /* A brand-new arrival (not a reload or a second tab): chats waiting in
-           the pool because nobody was online go to them. */
-        const arrivingAgentId = data.agentId;
-        void claimPoolFor(arrivingAgentId, deps).catch((err: unknown) =>
-          deps.logger.warn({ err, agentId: arrivingAgentId }, 'pool claim scheduling failed'),
-        );
       }
       /*
        * Publish to the shared registry so the workers service can route to this
