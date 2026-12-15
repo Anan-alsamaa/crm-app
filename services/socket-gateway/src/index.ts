@@ -73,6 +73,7 @@ import { registerLateOrdersPushRoute, LATE_ORDERS_PUSH_ROOM } from './late-order
 import {
   registerConnection,
   getAgentPresenceSnapshot,
+  hasAgentSocketElsewhere,
   resolveCustomerClaims,
 } from './connection.js';
 import { Registry } from './metrics.js';
@@ -2038,7 +2039,13 @@ async function main(): Promise<void> {
      */
     if (presenceStore) {
       const leaving = getAgentPresenceSnapshot().agents.map((a) => a.userId);
-      await Promise.all(leaving.map((id) => presenceStore.offline(id).catch(() => undefined)));
+      // Not the ones also connected to another task: they are still here.
+      await Promise.all(
+        leaving.map(async (id) => {
+          if (await hasAgentSocketElsewhere(io, id, logger)) return;
+          await presenceStore.offline(id).catch(() => undefined);
+        }),
+      );
     }
     io.close();
     await app.close();

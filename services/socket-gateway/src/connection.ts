@@ -700,44 +700,12 @@ export function registerConnection(deps: ConnectionDeps): void {
         const leavingAgentId = data.agentId;
         agentPresence.remove(socket.id, false, () => {
           if (leavingAgentId) {
-            /*
-             * SAME ORDERING RULE AS THE LOGOUT PATH: leave the shared registry
-             * FIRST, announce SECOND.
-             *
-             * `broadcastAgentPresence` floors the Redis count at this process's
-             * own, so broadcasting before the removal re-announced the agent as
-             * present and the customer's header stayed "online" until they
-             * reopened the panel. This is the grace-timer path — a closed tab or
-             * a dropped network rather than a deliberate sign-out — so it had
-             * the identical fault.
-             *
-             * The broadcast is chained off the removal instead of awaited: this
-             * callback is synchronous (it runs from a timer inside the presence
-             * tracker), and `.finally` keeps the announcement happening even if
-             * Redis is unreachable, where the floor at the local count is the
-             * right answer anyway.
-             */
-            void (deps.presenceStore?.offline(leavingAgentId) ?? Promise.resolve())
-              .catch(() => undefined)
-              .finally(() => broadcastAgentPresence(io, deps));
-            /*
-             * THEIR LIVE CHATS MUST NOT LEAVE WITH THEM.
-             *
-             * Until this existed, a conversation stayed pinned to an agent
-             * whose connection had gone, for ever: the routing ladder stands
-             * down the moment it sees an owner, so even the customer's next
-             * message did not rescue it. The chat simply went quiet until a
-             * human noticed.
-             *
-             * One `reclaim` job per owned open conversation, delayed by
-             * ROUTING_RECLAIM_WAIT_MS. The delay is the point — the job
-             * re-checks at run time whether they came back, so a reload or a
-             * network change costs nobody their conversation.
-             */
-            void reclaimConversationsOf(leavingAgentId, deps).catch((err: unknown) =>
-              logger.warn({ err, agentId: leavingAgentId }, 'reclaim scheduling failed'),
+            /* Ordering, reclaim and Busy rules live in `agentLeftThisGateway`;
+               it also refuses to mark them offline while another gateway task
+               still holds one of their sockets. */
+            void agentLeftThisGateway(leavingAgentId, deps).catch((err: unknown) =>
+              logger.warn({ err, agentId: leavingAgentId }, 'agent offline handling failed'),
             );
-            endBusyIfStillGone(leavingAgentId, deps);
           } else {
             // No agentId to remove from the shared registry, but the local count
             // still changed, so the announcement must still go out. Moving the
@@ -750,6 +718,69 @@ export function registerConnection(deps: ConnectionDeps): void {
     });
   });
   logger.info('connection handlers registered');
+}
+
+/**
+ * IS THIS AGENT STILL CONNECTED TO ANOTHER GATEWAY TASK? (owner, 15 Dec 2026)
+ *
+ * Prod runs two socket-gateway tasks. A tab that drops and reconnects can land
+ * on the OTHER task. The first task's local count then hits zero and, after
+ * the grace, it removed the agent from the SHARED presence set - although the
+ * agent was connected and working. The other task re-added them only at its
+ * next heartbeat (up to 45 s), and routing skipped a working agent in that
+ * window: a chat at 10:10:39 went to an offline agent while Nada was replying.
+ *
+ * `fetchSockets` asks every task through the Redis adapter. Only REMOTE
+ * sockets count: the caller has already decided about its own. If the
+ * question fails (adapter timeout), we answer false - the old behaviour - and
+ * the other task's heartbeat still restores the truth.
+ */
+export async function hasAgentSocketElsewhere(
+  io: Server,
+  agentId: string,
+  logger?: Pick<Logger, 'warn'>,
+): Promise<boolean> {
+  try {
+    const sockets = await io.in(rooms.agent(agentId)).fetchSockets();
+    return sockets.some((s) => !io.sockets.sockets.has(s.id));
+  } catch (err) {
+    logger?.warn({ err, agentId }, 'could not ask the other gateway tasks about an agent');
+    return false;
+  }
+}
+
+/**
+ * The agent's last socket on THIS task is gone (grace expired). Offline for
+ * everyone - unless another task still holds one of their sockets.
+ *
+ * Order: leave the shared registry FIRST, announce SECOND (broadcasting first
+ * re-announced them, as `broadcastAgentPresence` floors at the local count).
+ * Their open chats get a delayed `reclaim` (the job re-checks presence when it
+ * runs, so a reload costs nobody a chat), and a Busy stretch is closed if they
+ * stay gone. Returns true when the agent was marked offline.
+ */
+export async function agentLeftThisGateway(
+  agentId: string,
+  deps: ConnectionDeps,
+): Promise<boolean> {
+  const { io, logger } = deps;
+  if (await hasAgentSocketElsewhere(io, agentId, logger)) {
+    // Refresh their score too, so the shared set is right NOW, not at the
+    // other task's next heartbeat.
+    await deps.presenceStore?.online(agentId).catch(() => undefined);
+    logger.info({ agentId }, 'agent still connected on another gateway task - kept online');
+    broadcastAgentPresence(io, deps);
+    return false;
+  }
+  // They may have come back to THIS task while the question was in flight.
+  if (agentPresence.socketsForUser(agentId).length > 0) return false;
+  await (deps.presenceStore?.offline(agentId) ?? Promise.resolve()).catch(() => undefined);
+  broadcastAgentPresence(io, deps);
+  void reclaimConversationsOf(agentId, deps).catch((err: unknown) =>
+    logger.warn({ err, agentId }, 'reclaim scheduling failed'),
+  );
+  endBusyIfStillGone(agentId, deps);
+  return true;
 }
 
 /** How long a gone agent may stay Busy before the stretch is closed. */
@@ -1215,6 +1246,12 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
     for (const sid of sidsForUser) {
       if (agentPresence.remove(sid, true, () => undefined)) presenceWasDropped = true;
       io.sockets.sockets.get(sid)?.disconnect(true);
+    }
+    /* A tab of theirs still open on ANOTHER gateway task means they have not
+       left: no Busy end, no offline, no reclaim (see hasAgentSocketElsewhere). */
+    if (presenceWasDropped && (await hasAgentSocketElsewhere(io, userId, logger))) {
+      presenceWasDropped = false;
+      logger.info({ userId }, 'agent:logout - still signed in on another gateway task');
     }
     /* Signing out ends a Busy stretch - when the person has actually left,
        i.e. this was their last tab. */
