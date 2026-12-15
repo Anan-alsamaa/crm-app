@@ -113,13 +113,13 @@ export function StoresPage() {
   // by default only the owner (`admin_access`) holds it, as before. This only
   // hides the control; the real enforcement is the field-scoped permission in
   // roles.ts.
-  const { can, isOwner } = useAuth();
-  /* The vendor is the Administrator's to see and choose (owner, 2026-12-14).
-     Everyone else's new store gets the default vendor (Yiji) from the
-     store-default-vendor Directus hook. */
-  const vendorOptions = useVendorDirectory(isOwner);
-  const vendorIds = useRecordVendorIds('stores', isOwner);
+  const { can } = useAuth();
   const canEditYijiId = can('edit_yiji_branch_id');
+  /* The vendor rides on the same privilege as the two ids (owner, 15 Dec
+     2026: the WeCare Supervisor adds a branch with its ids and vendor). A
+     store saved without one gets Yiji from the store-default-vendor hook. */
+  const vendorOptions = useVendorDirectory(canEditYijiId);
+  const vendorIds = useRecordVendorIds('stores', canEditYijiId);
   // Export is offered only with `export_data` (owner, 2026-10-06).
   const canExport = can('export_data');
   // Delete is its own switch (owner, 2026-10-15): not for the CEO.
@@ -130,7 +130,7 @@ export function StoresPage() {
   const stores = useStores();
   const brands = useBrands();
   /* MV-1: read-only Vendor column, from its own query (see the hook). */
-  const vendorNames = useRecordVendorNames('stores', isOwner);
+  const vendorNames = useRecordVendorNames('stores', canEditYijiId);
   const createStore = useCreateStore();
   const updateStore = useUpdateStore();
   const deleteStore = useDeleteStore();
@@ -193,7 +193,7 @@ export function StoresPage() {
         : {}),
       brand: blank(values.brand),
       // Only a CHOSEN vendor is sent: '' must not clear an existing one.
-      ...(isOwner && values.vendor ? { vendor: values.vendor } : {}),
+      ...(canEditYijiId && values.vendor ? { vendor: values.vendor } : {}),
       status: values.status,
     };
     try {
@@ -690,7 +690,7 @@ export function StoresPage() {
                   <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
                     {t('stores.colChain', { defaultValue: 'Chain manager' })}
                   </th>
-                  {isOwner && (
+                  {canEditYijiId && (
                     <th className="h-12 whitespace-nowrap px-4 text-start align-middle font-semibold first:ps-6">
                       {t('stores.colVendor', { defaultValue: 'Vendor' })}
                     </th>
@@ -763,7 +763,7 @@ export function StoresPage() {
                     <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
                       {s.chain_manager ?? '—'}
                     </td>
-                    {isOwner && (
+                    {canEditYijiId && (
                       <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
                         {vendorNames.data?.get(s.id) ?? '—'}
                       </td>
@@ -925,7 +925,7 @@ export function StoresPage() {
                 ))}
               </Select>
             </FormField>
-            {isOwner && (
+            {canEditYijiId && (
               <FormField label={t('stores.vendor', { defaultValue: 'Vendor' })}>
                 <Select {...register('vendor')}>
                   <option value="">

@@ -48,12 +48,17 @@ vi.mock('../src/features/vendors/api.js', () => ({
  * Who is signed in. The Yiji restaurant id is gated on `edit_yiji_branch_id`,
  * whose default is the owner (`admin_access`), so the mock derives it from that.
  */
-const session = vi.hoisted(() => ({ user: { admin_access: true } as { admin_access: boolean } }));
+const session = vi.hoisted(() => ({
+  user: { admin_access: true } as { admin_access: boolean },
+  /** `edit_yiji_branch_id` ticked for a role below Administrator. */
+  yijiIds: undefined as boolean | undefined,
+}));
 vi.mock('../src/lib/auth/AuthContext.js', () => ({
   useAuth: () => ({
     ...session,
     isOwner: session.user.admin_access,
-    can: (key: string) => (key === 'edit_yiji_branch_id' ? session.user.admin_access : true),
+    can: (key: string) =>
+      key === 'edit_yiji_branch_id' ? (session.yijiIds ?? session.user.admin_access) : true,
   }),
 }));
 
@@ -341,6 +346,33 @@ describe('StoresPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(create.mutateAsync).toHaveBeenCalled());
     expect(create.mutateAsync.mock.calls[0]![0]).not.toHaveProperty('vendor');
+  });
+
+  /* Owner, 15 Dec 2026: the WeCare Supervisor adds a branch with its Yiji id,
+     SaraPOS id and vendor - `edit_yiji_branch_id` ticked for the role. */
+  it('a supervisor holding the Yiji-id privilege enters both ids and picks the vendor', async () => {
+    session.user = { admin_access: false };
+    session.yijiIds = true;
+    const create = mutation();
+    api.useCreateStore.mockReturnValue(create);
+    const user = userEvent.setup({ delay: null });
+    renderPage(<StoresPage />);
+    expect(screen.getByRole('columnheader', { name: 'Vendor' })).toBeInTheDocument();
+    await user.click(screen.getAllByText('Add store')[0]!);
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Store name/), 'New branch');
+    await user.type(within(dialog).getByLabelText(/^Restaurant ID/), '341');
+    await user.type(within(dialog).getByLabelText(/SaraPOS ID/), '138');
+    await user.selectOptions(within(dialog).getByLabelText('Vendor'), 'v-yiji');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(create.mutateAsync).toHaveBeenCalled());
+    expect(create.mutateAsync.mock.calls[0]![0]).toMatchObject({
+      name: 'New branch',
+      yiji_restaurant_id: '341',
+      sarapos_outlet_id: '138',
+      vendor: 'v-yiji',
+    });
+    session.yijiIds = undefined;
   });
 
   it('opens the edit drawer prefilled from a row', async () => {
