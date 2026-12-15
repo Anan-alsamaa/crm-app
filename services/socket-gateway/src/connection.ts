@@ -265,6 +265,40 @@ export async function reclaimConversationsOf(
   return ids.length;
 }
 
+/** How far back a waiting chat still counts as waiting for the next agent. */
+const POOL_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Offer ONE chat waiting in the shared pool to an online agent (owner, 15 Dec
+ * 2026: "could be assigned to the first agent online, but one by one, the time
+ * shouldn't start all at once").
+ *
+ * Routing only assigns online agents, so a chat that arrives while nobody is
+ * online waits unowned. Called when an agent signs in, replies, or solves or
+ * moves a chat: each is a moment they may be free for the next one. Queues a
+ * `claim` for the OLDEST waiting chat with customer activity in the last 24 h;
+ * the job decides - it stands down while the agent still owes a first reply
+ * elsewhere, or the chat was taken. Best-effort: never blocks the agent.
+ */
+export async function offerNextWaiting(
+  agentId: string,
+  deps: Pick<ConnectionDeps, 'directus' | 'producer' | 'logger'>,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const since = new Date(now.getTime() - POOL_CLAIM_WINDOW_MS).toISOString();
+  const [conversationId] = await deps.directus.listWaitingPoolConversationIds(since, 1);
+  if (!conversationId) return false;
+  await deps.producer.enqueueRouting({
+    conversationId,
+    stage: 'claim',
+    claimAgentId: agentId,
+    attemptedAgentIds: [],
+    outboundCountAtSchedule: 0,
+  });
+  deps.logger.info({ agentId, conversationId }, 'offering the oldest waiting chat');
+  return true;
+}
+
 /**
  * Tell every customer how many agents are available.
  *
@@ -619,6 +653,12 @@ export function registerConnection(deps: ConnectionDeps): void {
        */
       if (isRoutable(data) && agentPresence.add(socket.id, data.agentId)) {
         broadcastAgentPresence(io, deps);
+        /* A brand-new arrival (not a reload or a second tab): the oldest chat
+           waiting in the pool, if any, goes to them - one at a time. */
+        const arrivingAgentId = data.agentId;
+        void offerNextWaiting(arrivingAgentId, deps).catch((err: unknown) =>
+          deps.logger.warn({ err, agentId: arrivingAgentId }, 'pool offer failed'),
+        );
       }
       /*
        * Publish to the shared registry so the workers service can route to this
@@ -1451,6 +1491,10 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
               );
             }
           })
+          .catch(() => undefined)
+          /* They just answered: if a chat is waiting in the pool, it may be
+             theirs next (the claim job checks nothing else is owed). */
+          .then(() => offerNextWaiting(agentId, deps))
           .catch(() => undefined);
       }
 
@@ -1978,6 +2022,12 @@ function registerHandlers(socket: Socket, deps: ConnectionDeps): void {
       .to(rooms.conversation(conversationId))
       .emit(SOCKET_EVENTS.conversationChanged, { conversationId });
     io.to(rooms.agentsAll()).emit(SOCKET_EVENTS.inboxActivity, { conversationId });
+    /* Solved, moved on or otherwise updated by a routable agent: they may be
+       free for the next waiting chat (one at a time - the job checks). */
+    if (data.agentId && isRoutable(data)) {
+      const agentId = data.agentId;
+      void offerNextWaiting(agentId, deps).catch(() => undefined);
+    }
     // If the update closed/resolved the conversation, tell the customer widget
     // (in the conversation room) so it surfaces the post-chat CSAT survey.
     try {
