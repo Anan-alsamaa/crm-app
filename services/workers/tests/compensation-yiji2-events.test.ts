@@ -255,6 +255,38 @@ describe('compensation.proposed', () => {
 });
 
 describe('compensation.decided', () => {
+  it('an approval sends V2’s message to the customer (the proposal’s customer), once', async () => {
+    const { deps } = setup();
+    const deliver = vi.fn().mockResolvedValue(undefined);
+    const sent = new Set<string>();
+    const customerMessage = {
+      logger,
+      phoneOf: vi.fn().mockResolvedValue('0500000001'),
+      claim: async (id: string) => (sent.has(id) ? false : (sent.add(id), true)),
+      release: async (id: string) => void sent.delete(id),
+      deliver,
+    };
+    await processYiji2CompensationEvent(job('compensation.proposed', proposedData()), {
+      ...deps,
+      customerMessage,
+    });
+    expect(deliver).not.toHaveBeenCalled();
+    const approved = job(
+      'compensation.decided',
+      {
+        case_id: 900001,
+        decision: 'approved',
+        message: { ar: 'كوبون 20 ريال', en: 'SAR 20 coupon', language: 'ar', stage: 'decided' },
+      },
+      '2026-11-18T11:00:00Z',
+    );
+    await processYiji2CompensationEvent(approved, { ...deps, customerMessage });
+    await processYiji2CompensationEvent(approved, { ...deps, customerMessage });
+    expect(customerMessage.phoneOf).toHaveBeenCalledWith(V2_VENDOR, '2000000001');
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ text: 'كوبون 20 ريال' }));
+  });
+
   it('records the decision and the issued ids; no ticket is made', async () => {
     const { d, deps } = setup();
     await processYiji2CompensationEvent(job('compensation.proposed', proposedData()), deps);

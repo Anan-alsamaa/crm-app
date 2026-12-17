@@ -425,6 +425,9 @@ async function main(): Promise<void> {
     },
     inactivityMinutes,
     redis: connection,
+    ...(config.SOCKET_GATEWAY_URL && config.SVC_GATEWAY_TOKEN
+      ? { gatewayJobs: { url: config.SOCKET_GATEWAY_URL, token: config.SVC_GATEWAY_TOKEN } }
+      : {}),
     onLateOrdersChanged: lateOrdersChanged,
     lateOrdersPollMs,
   };
