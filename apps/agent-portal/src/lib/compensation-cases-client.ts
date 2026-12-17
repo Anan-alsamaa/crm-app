@@ -150,16 +150,22 @@ export const compensationCases = {
       'GET',
       `/commerce/compensation-cases?ticketId=${encodeURIComponent(ticketId)}`,
     ),
-  refresh: (caseId: string, ticketId: string) =>
+  refresh: (caseId: string, ticketId: string | null) =>
     call<{ case: CompensationCaseRow }>(
       'GET',
-      `/commerce/compensation-cases/${encodeURIComponent(caseId)}?ticketId=${encodeURIComponent(ticketId)}`,
+      `/commerce/compensation-cases/${encodeURIComponent(caseId)}${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`,
+    ),
+  /** The Compensation cases page (owner, 17 Dec 2026: no ticket per case). */
+  queue: (view: 'open' | 'decided') =>
+    call<{ view: string; cases: CompensationCaseRow[] }>(
+      'GET',
+      `/commerce/compensation-cases/queue?view=${view}`,
     ),
   act: (
     caseId: string,
     action: CaseAction,
     body: {
-      ticketId: string;
+      ticketId?: string;
       idempotencyKey: string;
       reason: string;
       amountMinor?: number;

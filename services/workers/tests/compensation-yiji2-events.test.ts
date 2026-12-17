@@ -11,8 +11,8 @@ import {
 
 /**
  * YIJI V2 COMPENSATION EVENTS - the workers' job (owner, 18 Nov 2026).
- * proposed -> the case row + ONE ticket; decided -> the decision, the issued
- * ids, the ticket's Compensation; escalated -> the mapped roles are told (by
+ * proposed -> the case row, NO ticket (owner, 17 Dec 2026: "dont need a
+ * ticket"); decided -> the decision and the issued ids; escalated -> the mapped roles are told (by
  * role NAME; nobody -> the Administrator; still nobody -> an error). Idempotent
  * and order-safe. No V2 call.
  */
@@ -28,7 +28,7 @@ vi.mock('@directus/sdk', () => ({
   readUsers: (opts: unknown) => ({ op: 'list', collection: 'directus_users', opts }),
 }));
 
-const { processYiji2CompensationEvent, caseTicketText } =
+const { processYiji2CompensationEvent } =
   await import('../src/processors/compensation-yiji2-events.js');
 
 type Rec = Record<string, unknown>;
@@ -142,43 +142,20 @@ beforeEach(() => {
 });
 
 describe('compensation.proposed', () => {
-  it('creates the case row and ONE v2 ticket, linked to the v2 contact', async () => {
-    const { d, deps } = setup({
-      contacts: [
-        {
-          id: 'k-v2',
-          vendor: V2_VENDOR,
-          external_customer_id: '2000000001',
-          phone: '+966500000001',
-        },
-        { id: 'k-v1', vendor: 'vendor-v1', external_customer_id: '2000000001', phone: '0500' },
-      ],
-    });
+  it('creates the case row and NO ticket (decided from the Compensation cases page)', async () => {
+    const { d, deps } = setup();
     const out = await processYiji2CompensationEvent(
       job('compensation.proposed', proposedData()),
       deps,
     );
     expect(out).toBe('case-created');
-    const tickets = d.table('tickets');
-    expect(tickets).toHaveLength(1);
-    expect(tickets[0]).toMatchObject({
-      vendor: V2_VENDOR,
-      external_id: 'compensation-case:900001',
-      order_id: '2611000000001',
-      contact: 'k-v2',
-      customer_phone: '+966500000001',
-      complaint_source: 'Yiji',
-      compensation: 'Initial',
-      status: 'pending',
-      priority: 'medium',
-    });
-    expect(String(tickets[0]!.subject)).toContain('DLY-T2');
+    expect(d.table('tickets')).toHaveLength(0);
     const cases = d.table('compensation_cases');
     expect(cases).toHaveLength(1);
+    expect(cases[0]!.ticket).toBeUndefined();
     expect(cases[0]).toMatchObject({
       case_id: '900001',
       vendor: V2_VENDOR,
-      ticket: tickets[0]!.id,
       status: 'proposed',
       amount_minor: 2000,
       currency: 'SAR',
@@ -188,7 +165,7 @@ describe('compensation.proposed', () => {
     });
   });
 
-  it('a redelivery or a later update touches the same row and ticket (idempotent)', async () => {
+  it('a redelivery or a later update touches the same row (idempotent)', async () => {
     const { d, deps } = setup();
     await processYiji2CompensationEvent(
       job('compensation.proposed', proposedData({ status: 'evidence_hold' })),
@@ -198,7 +175,7 @@ describe('compensation.proposed', () => {
       job('compensation.proposed', proposedData(), '2026-11-18T11:00:00Z'),
       deps,
     );
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
     expect(d.table('compensation_cases')).toHaveLength(1);
     expect(d.table('compensation_cases')[0]!.status).toBe('proposed');
   });
@@ -249,13 +226,14 @@ describe('compensation.proposed', () => {
     expect(d.table('compensation_cases')[0]!.ticket).toBe('t-agent');
   });
 
-  it('after the last wait it opens the ticket itself (never lost)', async () => {
+  it('after the last wait it records the case itself, still without a ticket (never lost)', async () => {
     const { d, deps } = setup();
     await processYiji2CompensationEvent(
       job('compensation.proposed', proposedData({ logged_by_agent: 'u-agent' })),
       { ...deps, mayWaitForGateway: false },
     );
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
+    expect(d.table('compensation_cases')).toHaveLength(1);
   });
 
   it('a vendor key with no v2 vendor row is logged and not recorded', async () => {
@@ -277,7 +255,7 @@ describe('compensation.proposed', () => {
 });
 
 describe('compensation.decided', () => {
-  it('records the decision and the issued ids; the ticket becomes Compensated', async () => {
+  it('records the decision and the issued ids; no ticket is made', async () => {
     const { d, deps } = setup();
     await processYiji2CompensationEvent(job('compensation.proposed', proposedData()), deps);
     const out = await processYiji2CompensationEvent(
@@ -310,10 +288,10 @@ describe('compensation.decided', () => {
       overridden: true,
       wallet_entry_id: '950001',
     });
-    expect(d.table('tickets')[0]!.compensation).toBe('Compensated');
+    expect(d.table('tickets')).toHaveLength(0);
   });
 
-  it('a coupon case keeps coupon and grant; failed / rejected / expired -> Not Compensated', async () => {
+  it('a coupon case keeps coupon and grant; failed / rejected / expired are recorded', async () => {
     for (const decision of ['failed', 'rejected', 'expired']) {
       const { d, deps } = setup();
       await processYiji2CompensationEvent(job('compensation.proposed', proposedData()), deps);
@@ -332,7 +310,7 @@ describe('compensation.decided', () => {
         deps,
       );
       expect(d.table('compensation_cases')[0]!.status).toBe(decision);
-      expect(d.table('tickets')[0]!.compensation).toBe('Not Compensated');
+      expect(d.table('tickets')).toHaveLength(0);
       if (decision === 'failed')
         expect(d.table('compensation_cases')[0]!.failure).toBe('COUPON_CHECK_REFUSED');
       if (decision === 'expired')
@@ -349,13 +327,13 @@ describe('compensation.decided', () => {
       }),
       deps,
     );
-    /* decided before proposed: the row and the ticket are made from it */
+    /* decided before proposed: the row is made from it */
     expect(d.table('compensation_cases')[0]).toMatchObject({
       status: 'approved',
       coupon_id: '500001',
       grant_id: '700001',
     });
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
   });
 
   it('a late proposal after the decision never reopens the case', async () => {
@@ -391,17 +369,15 @@ describe('compensation.escalated', () => {
       order_total: { amount_minor: 25000, currency: 'SAR' },
     });
 
-  it('default: Operations Manager -> every ACTIVE WeCare Supervisor + the Administrator, by role name, linking the ticket', async () => {
+  it('default: Operations Manager -> every ACTIVE WeCare Supervisor + the Administrator, by role name, linking the case', async () => {
     const { d, deps, notifications } = setup();
     const out = await processYiji2CompensationEvent(escalated('Operations Manager'), deps);
     expect(out).toBe('escalation-sent');
     const told = notifications.add.mock.calls.map((c) => (c as unknown[])[1] as Rec);
     expect(told.map((n) => n.recipientId).sort()).toEqual(['u-admin', 'u-ws']);
-    const ticket = d.table('tickets')[0]!;
-    expect(ticket.priority).toBe('high');
     expect(told[0]).toMatchObject({
       type: 'escalation',
-      link: `/tickets/${ticket.id}`,
+      link: '/compensation-cases?case=900002',
       payload: { kind: 'compensation_escalated', caseId: '900002' },
     });
     expect(String(told[0]!.title)).toContain('Operations Manager');
@@ -472,7 +448,7 @@ describe('compensation.escalated', () => {
 });
 
 describe('end to end with the mock (V2 events -> the job)', () => {
-  it('a mock complaint, escalation and approval land on one row and one ticket', async () => {
+  it('a mock complaint, escalation and approval land on one row and no ticket', async () => {
     const t = new MockYiji2Transport({ now: () => Date.parse('2026-11-18T10:00:00Z') });
     const api = compensationCasesOf(
       new Yiji2Connector(
@@ -492,28 +468,12 @@ describe('end to end with the mock (V2 events -> the job)', () => {
       if (j) await processYiji2CompensationEvent(j, deps);
     }
     expect(d.table('compensation_cases')).toHaveLength(1);
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
     expect(d.table('compensation_cases')[0]).toMatchObject({
       status: 'approved',
       escalate_to: 'Relevant management',
     });
     expect(notifications.add).toHaveBeenCalled();
-  });
-});
-
-describe('ticket text', () => {
-  it('names the rule, the order and the amount', () => {
-    const tx = caseTicketText('9', {
-      row_key: 'HAIR-O2',
-      occurrence: 2,
-      order_number: '2611000000001',
-      action_type: 'FIXED',
-      amount_minor: 2500,
-      currency: 'SAR',
-    });
-    expect(tx.subject).toBe('V2 compensation HAIR-O2 - order 2611000000001');
-    expect(tx.description).toContain('SAR 25.00');
-    expect(tx.description).toContain('occurrence 2');
   });
 });
 

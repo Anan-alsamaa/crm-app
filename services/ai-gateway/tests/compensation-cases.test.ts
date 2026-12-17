@@ -75,6 +75,8 @@ function memoryStore(): CompensationCaseStore & { rows: CompensationCaseRow[] } 
     ticket: async (id) => tickets[id] ?? null,
     vendorPlatform: async (v) => (v === V2 ? 'yiji2' : v === V1 ? 'yiji' : null),
     casesForTicket: async (t) => rows.filter((r) => r.ticket === t).map((r) => ({ ...r })),
+    listCases: async (statuses) =>
+      rows.filter((r) => statuses.includes(String(r.status))).map((r) => ({ ...r })),
     caseById: async (id) => {
       const r = rows.find((x) => x.case_id === id);
       return r ? { ...r } : null;
@@ -940,5 +942,89 @@ describe('the session resolver (the caller’s own Directus session)', () => {
     expect(await r.resolve('tok-admin')).toMatchObject({ isAdmin: true });
     expect(await r.canRead('tok-sup', 'tickets', 't-ok')).toBe(true);
     expect(await r.canRead('tok-sup', 'tickets', 't-no')).toBe(false);
+  });
+});
+
+/**
+ * NO TICKET PER CASE (owner, 17 Dec 2026: "dont need a ticket"). A case V2
+ * opened is decided from the Compensation cases page, by its own id.
+ */
+describe('a case without a ticket (the Compensation cases page)', () => {
+  async function ticketless(b: ReturnType<typeof build>) {
+    const id = await seeded(b);
+    b.store.rows.find((r) => r.case_id === id)!.ticket = null as never;
+    return id;
+  }
+
+  it('lists the waiting cases for an approver; decided ones on the other list', async () => {
+    const b = build();
+    const id = await ticketless(b);
+    const open = await b.app.inject({
+      method: 'GET',
+      url: '/commerce/compensation-cases/queue?view=open',
+      headers: auth('tok-approver'),
+    });
+    expect(open.statusCode).toBe(200);
+    expect(open.json().data.cases.map((c: { case_id: string }) => c.case_id)).toEqual([id]);
+    const decided = await b.app.inject({
+      method: 'GET',
+      url: '/commerce/compensation-cases/queue?view=decided',
+      headers: auth('tok-approver'),
+    });
+    expect(decided.json().data.cases).toEqual([]);
+  });
+
+  it('a WeCare Agent may not see the list (403); an unknown view is 400', async () => {
+    const b = build();
+    const agent = await b.app.inject({
+      method: 'GET',
+      url: '/commerce/compensation-cases/queue',
+      headers: auth('tok-agent'),
+    });
+    expect(agent.statusCode).toBe(403);
+    const bad = await b.app.inject({
+      method: 'GET',
+      url: '/commerce/compensation-cases/queue?view=all',
+      headers: auth('tok-approver'),
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('an approver re-reads and approves a ticketless case by its id; no ticket appears', async () => {
+    const b = build();
+    const id = await ticketless(b);
+    const read = await b.app.inject({
+      method: 'GET',
+      url: `/commerce/compensation-cases/${id}`,
+      headers: auth('tok-approver'),
+    });
+    expect(read.statusCode).toBe(200);
+    const ok = await b.app.inject({
+      method: 'POST',
+      url: `/commerce/compensation-cases/${id}/approve`,
+      headers: auth('tok-approver'),
+      payload: { idempotencyKey: key('nt'), reason: 'late delivery confirmed' },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().data.case.status).toBe('approved');
+    expect(b.store.rows.find((r) => r.case_id === id)!.ticket).toBeNull();
+  });
+
+  it('a WeCare Agent cannot approve a ticketless case; an unknown case is 404', async () => {
+    const b = build();
+    const id = await ticketless(b);
+    const agent = await b.app.inject({
+      method: 'POST',
+      url: `/commerce/compensation-cases/${id}/approve`,
+      headers: auth('tok-agent'),
+      payload: { idempotencyKey: key('na'), reason: 'x' },
+    });
+    expect(agent.statusCode).toBe(403);
+    const missing = await b.app.inject({
+      method: 'GET',
+      url: '/commerce/compensation-cases/999999',
+      headers: auth('tok-approver'),
+    });
+    expect(missing.statusCode).toBe(404);
   });
 });

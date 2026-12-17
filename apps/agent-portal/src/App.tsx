@@ -51,6 +51,11 @@ const NewTicketPage = lazy(() =>
 const LateOrdersPage = lazy(() =>
   import('./features/late-orders/LateOrdersPage.js').then((m) => ({ default: m.LateOrdersPage })),
 );
+const CompensationCasesPage = lazy(() =>
+  import('./features/compensation-cases/CompensationCasesPage.js').then((m) => ({
+    default: m.CompensationCasesPage,
+  })),
+);
 const MyCouponsPage = lazy(() =>
   import('./features/coupons/MyCouponsPage.js').then((m) => ({ default: m.MyCouponsPage })),
 );
@@ -385,6 +390,13 @@ function Shell({ children }: { children: React.ReactNode }) {
           // Seeing it is its own switch (owner, 2026-10-15: the CEO reads it).
           requires: 'view_coupon_queue',
         },
+        {
+          // Yiji V2 cases, decided without a ticket (owner, 17 Dec 2026).
+          to: '/compensation-cases',
+          label: t('nav.compensationCases', { defaultValue: 'Compensation cases' }),
+          icon: ClockIcon,
+          requires: 'approve_compensation_cases',
+        },
       ],
     },
     {
@@ -655,6 +667,16 @@ export function App() {
               <ProtectedRoute requires="view_coupon_queue">
                 <Shell>
                   <MyCouponsPage />
+                </Shell>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/compensation-cases"
+            element={
+              <ProtectedRoute requires="approve_compensation_cases">
+                <Shell>
+                  <CompensationCasesPage />
                 </Shell>
               </ProtectedRoute>
             }
