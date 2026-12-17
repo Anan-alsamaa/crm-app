@@ -70,6 +70,7 @@ import { createPresenceStore, PRESENCE_TTL_MS } from './presence-store.js';
 import { idleCloseEnabled, runIdleCloseSweep, withSweepLock } from './idle-close.js';
 import { installRejectionGuard } from './process-guards.js';
 import { registerLateOrdersPushRoute, LATE_ORDERS_PUSH_ROOM } from './late-orders-push.js';
+import { registerCompensationMessageRoute } from './compensation-message.js';
 import {
   registerConnection,
   getAgentPresenceSnapshot,
@@ -1880,6 +1881,36 @@ async function main(): Promise<void> {
       conversationId: typeof body.conversationId === 'string' ? body.conversationId : null,
     });
     return reply.send({ ok: true });
+  });
+
+  /* Yiji V2's compensation message, delivered in the customer's chat by the
+     workers (owner, 17 Dec 2026). Service token only. */
+  registerCompensationMessageRoute(app, {
+    serviceToken: config.SVC_GATEWAY_TOKEN,
+    logger,
+    startConversation: (vendorId, phone) => directus.startConversationWithCustomer(vendorId, phone),
+    persistAutomated: (conversationId, text) =>
+      // NO senderUser: an automatic message, never an agent's answer.
+      directus.persistMessage({ conversationId, senderType: 'agent', content: text }),
+    emitNew: (conversationId, m) => {
+      io.to(rooms.conversation(conversationId)).emit(SOCKET_EVENTS.messageNew, {
+        id: m.id,
+        conversationId,
+        senderType: 'agent',
+        content: m.content,
+        attachments: [],
+        createdAt: m.createdAt,
+        automated: true,
+      });
+      io.to(rooms.agentsAll()).emit(SOCKET_EVENTS.inboxActivity, { conversationId, silent: true });
+    },
+    customerWatching: async (conversationId) =>
+      (await io.in(rooms.conversation(conversationId)).fetchSockets()).some(
+        (sock) => (sock.data as { kind?: string }).kind === 'customer',
+      ),
+    platformVendorIdOf: async (conversationId) =>
+      (await directus.loadConversationContact(conversationId))?.platformVendorId ?? null,
+    enqueueCustomerPush: (job) => producer.enqueueCustomerPush(job),
   });
 
   /* The workers' late-orders poller found the queue changed (owner,

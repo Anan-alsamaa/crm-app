@@ -114,6 +114,7 @@ import {
   type LateOrdersChange,
   type PollRedis,
 } from './late-orders-poll.js';
+import { type CustomerMessageDeps } from './compensation-customer-message.js';
 import { applyLateOrdersEvent } from './late-orders-events.js';
 import {
   createTicketRepo,
@@ -141,6 +142,8 @@ export interface ProcessorDeps {
   inactivityMinutes?: number;
   /** Redis for the late-orders snapshot + its lock (the BullMQ connection). */
   redis?: PollRedis;
+  /** The socket-gateway's service routes (`/jobs/*`): URL + service token. */
+  gatewayJobs?: { url: string; token: string };
   /** Tell every agent's screen the late-orders queue changed (socket-gateway). */
   onLateOrdersChanged?: (change: LateOrdersChange) => void | Promise<void>;
   /** The late-orders poll interval, for its lock's lifetime. */
@@ -378,6 +381,54 @@ const allowMockVendors = mockVendorsAllowed(process.env);
  *  - `adminPost` is the one signed-in poster coupon AND push share.
  */
 let registry: ConnectorRegistry | null = null;
+/**
+ * V2's compensation message to the customer (owner, 17 Dec 2026): the phone
+ * from the CRM contact under the v2 vendor, else V2's customer read; one send
+ * per V2 event (a Redis claim, 30 days); delivered by the socket-gateway.
+ */
+function compensationMessageSender(
+  deps: ProcessorDeps,
+  redis: PollRedis,
+  gateway: { url: string; token: string },
+): CustomerMessageDeps {
+  const key = (eventId: string) => `compensation-message:sent:${eventId}`;
+  return {
+    logger: deps.logger,
+    async phoneOf(vendorId, customerId) {
+      const rows = (await deps.directus.request(
+        readItems(
+          'contacts' as never,
+          {
+            filter: { vendor: { _eq: vendorId }, external_customer_id: { _eq: customerId } },
+            fields: ['phone'],
+            limit: 1,
+          } as never,
+        ),
+      )) as Array<{ phone?: string | null }>;
+      const known = rows[0]?.phone?.trim();
+      if (known) return known;
+      const connector = await connectorsFor(deps).connectorFor(vendorId);
+      const profile = await connector.getCustomerProfile?.(customerId);
+      return profile?.phone?.trim() || null;
+    },
+    async claim(eventId) {
+      return (await redis.set(key(eventId), '1', 'PX', 30 * 86_400_000, 'NX')) === 'OK';
+    },
+    async release(eventId) {
+      await (redis as unknown as { del(k: string): Promise<unknown> }).del(key(eventId));
+    },
+    async deliver(m) {
+      const res = await fetch(`${gateway.url}/jobs/compensation-message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${gateway.token}` },
+        body: JSON.stringify(m),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`gateway answered ${res.status} for the compensation message`);
+    },
+  };
+}
+
 function connectorsFor(deps: Pick<ProcessorDeps, 'directus' | 'logger'>): ConnectorRegistry {
   registry ??= buildConnectors(deps);
   return registry;
@@ -742,8 +793,8 @@ export const processors: Record<QueueName, Processor> = {
      */
     /*
      * YIJI V2 COMPENSATION CASES (owner, 18 Nov 2026): compensation.proposed /
-     * .decided / .escalated. Writes the case row and its ticket, and tells
-     * the mapped roles of an escalation. No Yiji call.
+     * .decided / .escalated. Writes the case row (no ticket, owner 17 Dec), tells the mapped roles
+     * of an escalation, and sends V2's message to the customer's chat. No Yiji call.
      */
     if (job.name === YIJI2_COMPENSATION_EVENT_JOB) {
       const parsed = Yiji2CompensationEventJob.safeParse(job.data);
@@ -760,6 +811,9 @@ export const processors: Record<QueueName, Processor> = {
            agent-logged case on the agent's ticket before one is opened. */
         mayWaitForGateway: (job.attemptsMade ?? 0) < 3,
         ...(deps.redis ? { grantStash: compensationGrantStash(deps.redis) } : {}),
+        ...(deps.redis && deps.gatewayJobs
+          ? { customerMessage: compensationMessageSender(deps, deps.redis, deps.gatewayJobs) }
+          : {}),
       });
       return;
     }

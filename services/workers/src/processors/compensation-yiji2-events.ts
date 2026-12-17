@@ -21,6 +21,7 @@ import {
 } from '@yiji/shared-types';
 import type { YijiDirectusClient } from '@yiji/shared-config';
 import { describeError } from '../lib/errors.js';
+import { sendCustomerMessage, type CustomerMessageDeps } from './compensation-customer-message.js';
 
 /**
  * YIJI V2 COMPENSATION EVENTS (owner, 18 Nov 2026; contract
@@ -94,6 +95,8 @@ export interface Yiji2CompensationEventDeps {
   mayWaitForGateway?: boolean;
   /** Absent = a grant that arrives before its decision is not kept (logged). */
   grantStash?: CompensationGrantStash;
+  /** Absent = V2's customer message is not sent (logged once per event). */
+  customerMessage?: CustomerMessageDeps;
   now?: () => number;
 }
 
@@ -110,6 +113,7 @@ const ROW_FIELDS = [
   'grant_id',
   'coupon_id',
   'coupon_code',
+  'customer_id',
 ];
 
 async function findCase(deps: Yiji2CompensationEventDeps, caseId: string): Promise<Row | null> {
@@ -332,6 +336,22 @@ export async function processYiji2CompensationEvent(
     { ...log, caseId, ticketId, status: patch.status, outcome },
     'yiji2 compensation event',
   );
+
+  /* V2's message for the customer, in their chat (owner, 17 Dec 2026). A
+     failed delivery throws: BullMQ retries; the row writes above are
+     idempotent and the send is claimed once per event. */
+  if (deps.customerMessage) {
+    await sendCustomerMessage(job, deps.customerMessage, {
+      vendorId: vendor.id,
+      caseId,
+      customerId: incoming.customer_id ?? stored?.customer_id ?? null,
+    });
+  } else if ((job.data as { message?: unknown }).message) {
+    logger.warn(
+      { ...log, caseId },
+      'yiji2 compensation: customer message NOT sent (no sender wired)',
+    );
+  }
 
   if (job.type === 'compensation.escalated') return notifyEscalation(job, deps, caseId, incoming);
   return outcome;
