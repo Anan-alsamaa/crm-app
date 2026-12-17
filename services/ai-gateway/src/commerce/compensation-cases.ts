@@ -123,6 +123,12 @@ export interface CompensationCaseStore {
   vendorPlatform(vendorId: string): Promise<string | null>;
   casesForTicket(ticketId: string): Promise<CompensationCaseRow[]>;
   caseById(caseId: string): Promise<CompensationCaseRow | null>;
+  /** The CRM's own copy of the cases, newest first (the Compensation cases page). */
+  listCases(
+    statuses: readonly string[],
+    limit: number,
+    sort: string,
+  ): Promise<CompensationCaseRow[]>;
   createCase(row: CompensationCasePatch): Promise<CompensationCaseRow>;
   updateCase(rowId: string, patch: CompensationCasePatch): Promise<CompensationCaseRow>;
 }
@@ -215,6 +221,13 @@ export class DirectusCompensationCaseStore implements CompensationCaseStore {
     );
     return rows?.[0] ?? null;
   }
+  async listCases(statuses: readonly string[], limit: number, sort: string) {
+    const rows = await this.req<CompensationCaseRow[]>(
+      'GET',
+      `/items/${COMPENSATION_CASES_COLLECTION}?${this.q({ status: { _in: [...statuses] } }, COMPENSATION_CASE_FIELDS, limit)}&sort=${encodeURIComponent(sort)}`,
+    );
+    return rows ?? [];
+  }
   async createCase(row: CompensationCasePatch) {
     const out = await this.req<CompensationCaseRow>(
       'POST',
@@ -238,6 +251,12 @@ export class DirectusCompensationCaseStore implements CompensationCaseStore {
 /* ── Bodies ─────────────────────────────────────────────────────────────── */
 
 const ticketId = z.string().trim().min(1).max(64);
+
+/** The Compensation cases page's two lists. */
+export const COMPENSATION_QUEUE_VIEWS = {
+  open: ['proposed', 'evidence_hold', 'needs_bhd_value'],
+  decided: ['approved', 'rejected', 'expired', 'failed'],
+} as const;
 /** The portal's key; V2 receives `yiji2RequestKey(key, request)` (one per distinct request). */
 const idempotencyKey = z
   .string()
@@ -272,16 +291,21 @@ const LogBody = z
 const ActionBodies = {
   approve: z
     .object({
-      ticketId,
+      ticketId: ticketId.optional(),
       idempotencyKey,
       reason,
       amountMinor: z.number().int().optional(),
     })
     .strict(),
-  reject: z.object({ ticketId, idempotencyKey, reason }).strict(),
-  evidence: z.object({ ticketId, idempotencyKey, reason }).strict(),
+  reject: z.object({ ticketId: ticketId.optional(), idempotencyKey, reason }).strict(),
+  evidence: z.object({ ticketId: ticketId.optional(), idempotencyKey, reason }).strict(),
   verification: z
-    .object({ ticketId, idempotencyKey, reason, result: z.enum(YIJI2_VERIFICATION_RESULTS) })
+    .object({
+      ticketId: ticketId.optional(),
+      idempotencyKey,
+      reason,
+      result: z.enum(YIJI2_VERIFICATION_RESULTS),
+    })
     .strict(),
 } as const;
 type ActionName = keyof typeof ActionBodies;
@@ -424,7 +448,7 @@ export async function registerCompensationCaseRoutes(
   /** V2's answer -> the case row (created on the ticket when it is new). */
   async function record(
     wire: Yiji2CompensationCaseWire,
-    link: { vendor: string; ticket: string },
+    link: { vendor: string; ticket: string | null },
     action?: CompensationCaseAction,
   ): Promise<CompensationCaseRow> {
     const fields = caseFieldsFromWire(wire as unknown as Record<string, unknown>);
@@ -441,14 +465,14 @@ export async function registerCompensationCaseRoutes(
     if (stored)
       return deps.store.updateCase(stored.id, {
         ...patch,
-        ...(stored.ticket ? {} : { ticket: link.ticket }),
+        ...(stored.ticket || !link.ticket ? {} : { ticket: link.ticket }),
       });
     try {
       return await deps.store.createCase({
         ...patch,
         case_id: caseId,
         vendor: link.vendor,
-        ticket: link.ticket,
+        ...(link.ticket ? { ticket: link.ticket } : {}),
       });
     } catch (err) {
       /* The events job created it first (unique case_id): update that row. */
@@ -456,7 +480,7 @@ export async function registerCompensationCaseRoutes(
       if (!raced) throw err;
       return deps.store.updateCase(raced.id, {
         ...patch,
-        ...(raced.ticket ? {} : { ticket: link.ticket }),
+        ...(raced.ticket || !link.ticket ? {} : { ticket: link.ticket }),
         agent_actions: [...(raced.agent_actions ?? []), ...(action ? [action] : [])].slice(-50),
       });
     }
@@ -669,19 +693,61 @@ export async function registerCompensationCaseRoutes(
     return { ok: true, row, vendor: row.vendor ?? tk.ticket.vendor };
   }
 
+  /**
+   * A CASE WITHOUT A TICKET (owner, 17 Dec 2026: "dont need a ticket"). Cases
+   * V2 opens (late delivery, slow kitchen, app complaints) have no ticket;
+   * they are decided from the Compensation cases page. The privilege the
+   * route already demanded (`approve_compensation_cases`) is the gate, as it
+   * covers every case. A ticket, when given, must still be one the caller
+   * may read and must hold the case.
+   */
+  async function caseAccess(
+    token: string,
+    caseId: string,
+    tkId: string | undefined,
+  ): Promise<
+    | { ok: true; row: CompensationCaseRow; vendor: string }
+    | { ok: false; status: number; error: string }
+  > {
+    if (tkId) return caseOnTicket(token, caseId, tkId);
+    if (!/^\d{1,20}$/.test(caseId)) return { ok: false, status: 400, error: 'invalid_case_id' };
+    const row = await deps.store.caseById(caseId);
+    if (!row?.vendor) return { ok: false, status: 404, error: 'case_not_found' };
+    if ((await deps.store.vendorPlatform(row.vendor)) !== 'yiji2')
+      return { ok: false, status: 404, error: 'case_not_found' };
+    return { ok: true, row, vendor: row.vendor };
+  }
+
+  /* ── The Compensation cases page: the CRM's own copy, no V2 call ──────── */
+  app.get('/commerce/compensation-cases/queue', async (req, reply) => {
+    const d = await door(req, APPROVE_COMPENSATION_CASES);
+    if (!d.ok) return fail(reply, d.status, d.error);
+    const view = String((req.query as { view?: unknown })?.view ?? 'open');
+    const statuses = COMPENSATION_QUEUE_VIEWS[view as keyof typeof COMPENSATION_QUEUE_VIEWS];
+    if (!statuses) return fail(reply, 400, 'invalid_view');
+    /* Waiting cases: the one expiring first on top. Decided: newest first. */
+    const rows = await deps.store.listCases(
+      statuses,
+      200,
+      view === 'open' ? 'expires_at' : '-expires_at',
+    );
+    return reply.send({ data: { view, cases: rows } });
+  });
+
   /* ── Re-read one case from V2 ─────────────────────────────────────────── */
   app.get('/commerce/compensation-cases/:caseId', async (req, reply) => {
     const d = await door(req, APPROVE_COMPENSATION_CASES);
     if (!d.ok) return fail(reply, d.status, d.error);
     const { caseId } = req.params as { caseId: string };
-    const id = ticketId.safeParse((req.query as { ticketId?: unknown })?.ticketId);
-    if (!id.success) return fail(reply, 400, 'ticketId_required');
+    const raw = (req.query as { ticketId?: unknown })?.ticketId;
+    const id = raw === undefined ? null : ticketId.safeParse(raw);
+    if (id && !id.success) return fail(reply, 400, 'invalid_ticketId');
     try {
-      const c = await caseOnTicket(d.token, caseId, id.data);
+      const c = await caseAccess(d.token, caseId, id?.data);
       if (!c.ok) return fail(reply, c.status, c.error);
       const wire = await (await casesApi(c.vendor)).get(caseId);
       if (!wire) return fail(reply, 404, 'not_found_on_v2');
-      const row = await record(wire, { vendor: c.vendor, ticket: c.row.ticket! });
+      const row = await record(wire, { vendor: c.vendor, ticket: c.row.ticket ?? null });
       return reply.send({ data: { case: row } });
     } catch (err) {
       const r = refusalOf(err);
@@ -700,15 +766,15 @@ export async function registerCompensationCaseRoutes(
       if (!parsed.success)
         return fail(reply, 400, 'invalid_body', { field: parsed.error.issues[0]?.path.join('.') });
       const b = parsed.data as {
-        ticketId: string;
+        ticketId?: string;
         idempotencyKey: string;
         reason: string;
         amountMinor?: number;
         result?: 'confirmed' | 'not_confirmed';
       };
-      let c: Awaited<ReturnType<typeof caseOnTicket>>;
+      let c: Awaited<ReturnType<typeof caseAccess>>;
       try {
-        c = await caseOnTicket(d.token, caseId, b.ticketId);
+        c = await caseAccess(d.token, caseId, b.ticketId);
       } catch (err) {
         const r = refusalOf(err);
         if (r) return reply.code(r.status).send(r.body);
@@ -775,7 +841,7 @@ export async function registerCompensationCaseRoutes(
           const sent = { agent_id: agent, result: b.result!, note: b.reason };
           wire = await api.verification(caseId, sent, keyOf(sent));
         }
-        const saved = await record(wire, { vendor: c.vendor, ticket: row.ticket! }, base);
+        const saved = await record(wire, { vendor: c.vendor, ticket: row.ticket ?? null }, base);
         req.log.info(
           { caseId, action, by: agent, status: saved.status, overridden: !!amount },
           'v2 compensation case action',
@@ -794,7 +860,8 @@ export async function registerCompensationCaseRoutes(
         if (r.status === 409) {
           try {
             const wire = await (await casesApi(c.vendor)).get(caseId);
-            if (wire) fresh = await record(wire, { vendor: c.vendor, ticket: row.ticket! }, noted);
+            if (wire)
+              fresh = await record(wire, { vendor: c.vendor, ticket: row.ticket ?? null }, noted);
           } catch {
             /* the refusal is still the answer */
           }

@@ -204,8 +204,6 @@ async function deliver(names: SampleName[], deps: Deps, opts: { reversed?: boole
 
 const caseRow = (d: ReturnType<typeof fakeDirectus>, caseId: string) =>
   d.table('compensation_cases').find((r) => r.case_id === caseId)!;
-const ticketOf = (d: ReturnType<typeof fakeDirectus>, caseId: string) =>
-  d.table('tickets').find((t) => t.id === caseRow(d, caseId).ticket)!;
 const recipients = (n: { add: ReturnType<typeof vi.fn> }) =>
   n.add.mock.calls.map((c) => ((c as unknown[])[1] as Rec).recipientId).sort();
 
@@ -242,12 +240,12 @@ describe('every V2 sample parses at the gateway (no sample is malformed)', () =>
       wallet_entry_id: '1',
       order_number: '2611000500001',
     });
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
   });
 });
 
-describe('each sample -> the case row, the ticket, the notifications', () => {
-  it('1.1 auto late delivery: proposed, SAR 20.00 wallet, 16 minutes, one ticket', async () => {
+describe('each sample -> the case row and the notifications', () => {
+  it('1.1 auto late delivery: proposed, SAR 20.00 wallet, 16 minutes, no ticket', async () => {
     const { d, deps } = setup();
     expect(await deliver(['proposed_1_1_auto_late_delivery'], deps)).toEqual(['case-created']);
     expect(caseRow(d, '1')).toMatchObject({
@@ -271,16 +269,7 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
       order_currency: 'SAR',
       expires_at: '2026-11-20T21:57:45.610Z',
     });
-    expect(d.table('tickets')).toHaveLength(1);
-    expect(ticketOf(d, '1')).toMatchObject({
-      vendor: V2_VENDOR,
-      external_id: 'compensation-case:1',
-      order_id: '2611000500001',
-      compensation: 'Initial',
-      priority: 'medium',
-      complaint_source: 'Yiji',
-    });
-    expect(String(ticketOf(d, '1').description)).toContain('SAR 20.00');
+    expect(d.table('tickets')).toHaveLength(0);
   });
 
   it('1.2 agent complaint: proposed coupon SAR 5.00, occurrence 1, logged_by_agent kept', async () => {
@@ -296,7 +285,7 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
       amount_minor: 500,
       logged_by_agent: 'agent-7',
     });
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
   });
 
   it('1.2 agent complaint the gateway already recorded: updates that row on the agent’s ticket, no second ticket', async () => {
@@ -321,7 +310,7 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
     expect(d.table('compensation_cases')).toHaveLength(0);
   });
 
-  it('1.3 held for photos, then has_photos, then proposed: ONE row, ONE ticket, ends proposed SAR 15.00', async () => {
+  it('1.3 held for photos, then has_photos, then proposed: ONE row, no ticket, ends proposed SAR 15.00', async () => {
     const { d, deps } = setup();
     const out = await deliver(
       ['proposed_1_3a_held_no_photos', 'proposed_1_3b_held_has_photos'],
@@ -332,7 +321,7 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
     expect(caseRow(d, '3').amount_minor).toBeUndefined();
     await deliver(['proposed_1_3c_photos_confirmed'], deps);
     expect(d.table('compensation_cases')).toHaveLength(1);
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
     expect(caseRow(d, '3')).toMatchObject({
       status: 'proposed',
       has_photos: true,
@@ -355,7 +344,7 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
     });
   });
 
-  it('2.1 approved wallet credit (after 1.1): approved, issued SAR 20.00, wallet entry 1, ticket Compensated', async () => {
+  it('2.1 approved wallet credit (after 1.1): approved, issued SAR 20.00, wallet entry 1', async () => {
     const { d, deps } = setup();
     await deliver(['proposed_1_1_auto_late_delivery', 'decided_2_1_approved_wallet'], deps);
     expect(caseRow(d, '1')).toMatchObject({
@@ -370,11 +359,10 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
       amount_minor: 2000,
       decided_at: '2026-11-17T21:57:45.610Z',
     });
-    expect(ticketOf(d, '1').compensation).toBe('Compensated');
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
   });
 
-  it('2.2 approved coupon with no earlier proposal (case 6): a row and a ticket from the decision alone', async () => {
+  it('2.2 approved coupon with no earlier proposal (case 6): a row from the decision alone', async () => {
     const { d, deps } = setup();
     expect(await deliver(['decided_2_2_approved_coupon'], deps)).toEqual(['case-created']);
     expect(caseRow(d, '6')).toMatchObject({
@@ -385,14 +373,9 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
       grant_id: '1',
       order_number: '2611000500006',
     });
-    expect(ticketOf(d, '6')).toMatchObject({
-      external_id: 'compensation-case:6',
-      compensation: 'Compensated',
-      order_id: '2611000500006',
-    });
   });
 
-  it('2.3 rejected (after 1.2): rejected, nothing issued, ticket Not Compensated', async () => {
+  it('2.3 rejected (after 1.2): rejected, nothing issued', async () => {
     const { d, deps } = setup();
     await deliver(['proposed_1_2_agent_complaint', 'decided_2_3_rejected'], deps);
     expect(caseRow(d, '2')).toMatchObject({
@@ -402,15 +385,13 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
       decided_by: 'agent-17',
     });
     expect(caseRow(d, '2').issued_minor).toBeUndefined();
-    expect(ticketOf(d, '2').compensation).toBe('Not Compensated');
   });
 
-  it('3 escalating case: proposed (high priority ticket), then escalated -> WeCare Supervisor + Administrator', async () => {
+  it('3 escalating case: proposed, then escalated -> WeCare Supervisor + Administrator', async () => {
     const { d, deps, notifications } = setup();
     const out = await deliver(['proposed_3_escalating_case', 'escalated_3'], deps);
     expect(out).toEqual(['case-created', 'escalation-sent']);
-    expect(d.table('tickets')).toHaveLength(1);
-    expect(ticketOf(d, '5').priority).toBe('high');
+    expect(d.table('tickets')).toHaveLength(0);
     expect(caseRow(d, '5')).toMatchObject({
       status: 'proposed',
       amount_minor: 25000,
@@ -423,14 +404,14 @@ describe('each sample -> the case row, the ticket, the notifications', () => {
     /* "Operations Manager" -> WeCare Supervisor; the Administrator always. */
     expect(recipients(notifications)).toEqual(['u-admin', 'u-ws']);
     const n = notifications.add.mock.calls[0]![1] as Rec;
-    expect(n).toMatchObject({ type: 'escalation', link: `/tickets/${ticketOf(d, '5').id}` });
+    expect(n).toMatchObject({ type: 'escalation', link: '/compensation-cases?case=5' });
     expect(String(n.body)).toContain('SAR 250.00');
   });
 
-  it('3 escalated before its proposal: one row, one ticket, status proposed, told once', async () => {
+  it('3 escalated before its proposal: one row, no ticket, status proposed, told once', async () => {
     const { d, deps, notifications } = setup();
     await deliver(['escalated_3', 'proposed_3_escalating_case'], deps);
-    expect(d.table('tickets')).toHaveLength(1);
+    expect(d.table('tickets')).toHaveLength(0);
     expect(d.table('compensation_cases')).toHaveLength(1);
     expect(caseRow(d, '5')).toMatchObject({ status: 'proposed', amount_minor: 25000 });
     expect(recipients(notifications)).toEqual(['u-admin', 'u-ws']);
@@ -473,11 +454,11 @@ function snapshot(d: ReturnType<typeof fakeDirectus>) {
 }
 
 describe('the whole V2 run (11 events)', () => {
-  it('ends with six cases, six tickets, each in its right state', async () => {
+  it('ends with six cases, no ticket, each in its right state', async () => {
     const { d, deps, notifications } = setup();
     await deliver(RUN, deps);
     expect(d.table('compensation_cases')).toHaveLength(6);
-    expect(d.table('tickets')).toHaveLength(6);
+    expect(d.table('tickets')).toHaveLength(0);
     const status = Object.fromEntries(
       d.table('compensation_cases').map((r) => [r.case_id, r.status]),
     );
@@ -488,17 +469,6 @@ describe('the whole V2 run (11 events)', () => {
       '4': 'proposed',
       '5': 'proposed',
       '6': 'approved',
-    });
-    const comp = Object.fromEntries(
-      ['1', '2', '3', '4', '5', '6'].map((c) => [c, ticketOf(d, c).compensation]),
-    );
-    expect(comp).toEqual({
-      '1': 'Compensated',
-      '2': 'Not Compensated',
-      '3': 'Initial',
-      '4': 'Initial',
-      '5': 'Initial',
-      '6': 'Compensated',
     });
     expect(recipients(notifications)).toEqual(['u-admin', 'u-ws']);
   });
@@ -517,7 +487,7 @@ describe('the whole V2 run (11 events)', () => {
     const before = snapshot(d);
     await deliver(RUN, deps);
     expect(snapshot(d)).toEqual(before);
-    expect(d.table('tickets')).toHaveLength(6);
+    expect(d.table('tickets')).toHaveLength(0);
   });
 });
 
@@ -533,12 +503,12 @@ describe('UPSERT: compensation.proposed up to 3 times for one case_id (1.3)', ()
       : xs.flatMap((x, i) => perms(xs.filter((_, j) => j !== i)).map((p) => [x, ...p]));
 
   it.each(perms(THREE).map((p) => [p.map((n) => n.slice(-14)).join(' > '), p] as const))(
-    'in order %s: one row, one ticket, ends proposed SAR 15.00 with photos',
+    'in order %s: one row, no ticket, ends proposed SAR 15.00 with photos',
     async (_label, order) => {
       const { d, deps } = setup();
       await deliver(order, deps);
       expect(d.table('compensation_cases')).toHaveLength(1);
-      expect(d.table('tickets')).toHaveLength(1);
+      expect(d.table('tickets')).toHaveLength(0);
       expect(caseRow(d, '3')).toMatchObject({
         status: 'proposed',
         has_photos: true,
@@ -567,10 +537,7 @@ describe('UPSERT: compensation.proposed up to 3 times for one case_id (1.3)', ()
       await deliver([...THREE].reverse(), deps);
       await deliver(THREE, deps);
       expect(caseRow(d, '3').status).toBe(status);
-      expect(ticketOf(d, '3').compensation).toBe(
-        status === 'approved' ? 'Compensated' : 'Not Compensated',
-      );
-      expect(d.table('tickets')).toHaveLength(1);
+      expect(d.table('tickets')).toHaveLength(0);
       expect(d.table('compensation_cases')).toHaveLength(1);
     }
   });
@@ -648,7 +615,6 @@ describe('ORDERING: coupon.granted and compensation.decided of a coupon case (2.
         coupon_code: 'COMP-6',
         issued_minor: 500,
       });
-      expect(ticketOf(d, '6').compensation).toBe('Compensated');
       expect(d.table('coupon_approvals')).toEqual([crmCoupon]);
     },
   );

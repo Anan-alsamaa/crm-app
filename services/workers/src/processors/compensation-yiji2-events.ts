@@ -5,15 +5,12 @@ import {
   COMPENSATION_CASES_COLLECTION,
   COMPENSATION_ESCALATION_FALLBACK_ROLES,
   COMPENSATION_ESCALATION_SETTING_KEY,
-  YIJI_COMPLAINT_SOURCE,
   caseFieldsFromDecided,
   caseFieldsFromEscalated,
   caseFieldsFromGrant,
   caseFieldsFromWire,
-  compensationCaseTicketKey,
   escalationRolesFor,
   formatCaseMoney,
-  formatPercentBps,
   mergeCaseStatus,
   parseCompensationEscalationRoles,
   ticketCompensationForCase,
@@ -190,124 +187,6 @@ async function compensationGrant(
   return 'coupon-recorded';
 }
 
-/** The ticket the CRM opened for a case before (a retried job, or a lost answer). */
-async function findCaseTicket(
-  deps: Yiji2CompensationEventDeps,
-  vendor: string,
-  caseId: string,
-): Promise<string | null> {
-  const rows = (await deps.directus.request(
-    readItems(
-      'tickets' as never,
-      {
-        filter: {
-          vendor: { _eq: vendor },
-          external_id: { _eq: compensationCaseTicketKey(caseId) },
-        },
-        fields: ['id'],
-        limit: 1,
-      } as never,
-    ),
-  )) as unknown as Array<{ id: string }>;
-  return rows?.[0]?.id ?? null;
-}
-
-/** The CRM contact of a V2 customer id, under the v2 vendor only. */
-async function findContact(
-  deps: Yiji2CompensationEventDeps,
-  vendor: string,
-  customerId: string | null | undefined,
-): Promise<{ id: string; phone: string | null } | null> {
-  if (!customerId) return null;
-  try {
-    const rows = (await deps.directus.request(
-      readItems(
-        'contacts' as never,
-        {
-          filter: { vendor: { _eq: vendor }, external_customer_id: { _eq: customerId } },
-          fields: ['id', 'phone'],
-          limit: 1,
-        } as never,
-      ),
-    )) as unknown as Array<{ id: string; phone?: string | null }>;
-    const c = rows?.[0];
-    return c ? { id: c.id, phone: c.phone ?? null } : null;
-  } catch (err) {
-    deps.logger.warn(
-      { err: describeError(err), customerId },
-      'yiji2 compensation: contact lookup failed - the ticket is opened without one',
-    );
-    return null;
-  }
-}
-
-function amountText(p: CompensationCasePatch): string {
-  if (p.amount_minor != null)
-    return formatCaseMoney(p.amount_minor, p.currency ?? p.order_currency);
-  if (p.percent_bps != null) return formatPercentBps(p.percent_bps);
-  return '—';
-}
-
-/** The ticket's subject and description, in the CRM's words (English, stored). */
-export function caseTicketText(
-  caseId: string,
-  p: CompensationCasePatch,
-): { subject: string; description: string } {
-  const rule = p.row_key ?? p.rule_code ?? 'case';
-  const subject = `V2 compensation ${rule} - order ${p.order_number ?? '?'}`.slice(0, 250);
-  const lines = [
-    `Yiji V2 compensation case #${caseId}. Approve or reject it from this ticket (72 hours).`,
-    `Rule: ${rule}${p.occurrence ? ` (occurrence ${p.occurrence})` : ''}`,
-    `Action: ${p.action_type ?? '—'}${p.comp_method ? ` / ${p.comp_method}` : ''}`,
-    `Amount: ${amountText(p)}`,
-  ];
-  if (p.complaint_text) lines.push(`Customer said: ${p.complaint_text}`);
-  return { subject, description: lines.join('\n') };
-}
-
-async function openTicket(
-  deps: Yiji2CompensationEventDeps,
-  vendor: string,
-  caseId: string,
-  p: CompensationCasePatch,
-  at: string,
-): Promise<string> {
-  const existing = await findCaseTicket(deps, vendor, caseId);
-  if (existing) return existing;
-  const contact = await findContact(deps, vendor, p.customer_id);
-  const text = caseTicketText(caseId, p);
-  const row = {
-    vendor,
-    external_id: compensationCaseTicketKey(caseId),
-    subject: text.subject,
-    description: text.description,
-    status: 'pending',
-    priority: p.escalate_to ? 'high' : 'medium',
-    order_id: p.order_number ?? null,
-    ...(contact ? { contact: contact.id } : {}),
-    ...(contact?.phone ? { customer_phone: contact.phone } : {}),
-    complaint_date: at,
-    complaint_source: YIJI_COMPLAINT_SOURCE,
-    /* Not decided yet: every case needs an agent's approval. */
-    compensation: 'Initial',
-  };
-  try {
-    const created = (await deps.directus.request(
-      createItem('tickets' as never, row as never, { fields: ['id'] } as never),
-    )) as unknown as { id: string };
-    deps.logger.info(
-      { caseId, ticketId: created.id, order: p.order_number },
-      'yiji2 compensation: ticket opened for the case',
-    );
-    return created.id;
-  } catch (err) {
-    /* A racing job won (uq_tickets_vendor_external_id): use its ticket. */
-    const raced = await findCaseTicket(deps, vendor, caseId).catch(() => null);
-    if (raced) return raced;
-    throw err;
-  }
-}
-
 /** Only the columns this event may change (status by the merge rule). */
 function rowPatch(
   stored: Row | null,
@@ -372,16 +251,15 @@ export async function processYiji2CompensationEvent(
   }
 
   const patch = rowPatch(stored, incoming, job.at);
+  /* NO TICKET PER CASE (owner, 17 Dec 2026: "dont need a ticket"). A case
+     is decided from the Compensation cases page. A case an agent logged
+     from a ticket keeps that ticket (the gateway links it). */
   let ticketId = stored?.ticket ?? null;
-  if (!ticketId) ticketId = await openTicket(deps, vendor.id, caseId, incoming, job.at);
 
   let outcome: Yiji2CompensationEventOutcome;
   if (stored) {
     await directus.request(
-      updateItem(COMPENSATION_CASES_COLLECTION as never, stored.id, {
-        ...patch,
-        ...(stored.ticket ? {} : { ticket: ticketId }),
-      } as never),
+      updateItem(COMPENSATION_CASES_COLLECTION as never, stored.id, patch as never),
     );
     outcome = 'case-updated';
   } else {
@@ -393,7 +271,6 @@ export async function processYiji2CompensationEvent(
             ...patch,
             case_id: caseId,
             vendor: vendor.id,
-            ticket: ticketId,
           } as never,
         ),
       );
@@ -456,8 +333,7 @@ export async function processYiji2CompensationEvent(
     'yiji2 compensation event',
   );
 
-  if (job.type === 'compensation.escalated' && ticketId)
-    return notifyEscalation(job, deps, caseId, ticketId, incoming);
+  if (job.type === 'compensation.escalated') return notifyEscalation(job, deps, caseId, incoming);
   return outcome;
 }
 
@@ -503,7 +379,6 @@ async function notifyEscalation(
   job: Extract<Yiji2CompensationEventJob, { type: 'compensation.escalated' }>,
   deps: Yiji2CompensationEventDeps,
   caseId: string,
-  ticketId: string,
   p: CompensationCasePatch,
 ): Promise<Yiji2CompensationEventOutcome> {
   const { logger } = deps;
@@ -540,7 +415,7 @@ async function notifyEscalation(
     p.escalation_condition
       ? `Condition: ${p.escalation_condition}${p.escalation_condition_known === false ? ' (amount not known in the order currency - V2 escalated rather than guess)' : ''}.`
       : null,
-    'Open the ticket to see the case. Every case still needs an agent’s approval.',
+    'Open Compensation cases to see it. Every case still needs an agent’s approval.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -553,11 +428,10 @@ async function notifyEscalation(
           type: 'escalation',
           title,
           body,
-          link: `/tickets/${ticketId}`,
+          link: `/compensation-cases?case=${caseId}`,
           payload: {
             kind: 'compensation_escalated',
             caseId,
-            ticketId,
             escalateTo: p.escalate_to ?? null,
           },
         } satisfies NotificationJob,

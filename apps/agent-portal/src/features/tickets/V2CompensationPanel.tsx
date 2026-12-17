@@ -242,7 +242,8 @@ function ActionForm({
   onCancel,
 }: {
   c: CompensationCaseRow;
-  ticketId: string;
+  /** null: a case without a ticket (the Compensation cases page). */
+  ticketId: string | null;
   action: CaseAction;
   onDone: () => void;
   onCancel: () => void;
@@ -270,7 +271,7 @@ function ActionForm({
   const run = useMutation({
     mutationFn: () => {
       const body = {
-        ticketId,
+        ...(ticketId ? { ticketId } : {}),
         reason: reason.trim(),
         ...(action === 'approve' && amountMinor != null ? { amountMinor } : {}),
         ...(action === 'verification' ? { result } : {}),
@@ -281,7 +282,7 @@ function ActionForm({
       });
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [V2_CASES_QUERY, ticketId] });
+      invalidateCases(qc, ticketId);
       toast.success(t('v2Case.done', { defaultValue: 'Sent to Yiji V2.' }));
       onDone();
     },
@@ -289,7 +290,7 @@ function ActionForm({
       setError(refusal(err));
       /* A 403 means the buttons were stale (a switch changed): re-ask. */
       if (err instanceof CaseActionError && (err.fresh || err.status === 403))
-        void qc.invalidateQueries({ queryKey: [V2_CASES_QUERY, ticketId] });
+        invalidateCases(qc, ticketId);
     },
   });
 
@@ -412,14 +413,19 @@ function ActionForm({
   );
 }
 
-function CaseCard({
+/** The ticket's cases, or the Compensation cases page's lists. */
+function invalidateCases(qc: ReturnType<typeof useQueryClient>, ticketId: string | null) {
+  void qc.invalidateQueries({ queryKey: ticketId ? [V2_CASES_QUERY, ticketId] : [V2_CASES_QUERY] });
+}
+
+export function CaseCard({
   c,
   ticketId,
   canAct,
   ownCase = false,
 }: {
   c: CompensationCaseRow;
-  ticketId: string;
+  ticketId: string | null;
   canAct: boolean;
   /** The caller logged this case: no Approve / Reject (four eyes). */
   ownCase?: boolean;
