@@ -44,6 +44,13 @@ export interface TicketCases {
 }
 
 /** A refusal, in the gateway's words: `reason` on a 409 is V2's. */
+/** A customer photo from V2: the link works for 10 minutes; never stored. */
+export interface CasePhoto {
+  id: string;
+  url: string;
+  expiresAt: string | null;
+}
+
 export class CaseActionError extends Error {
   constructor(
     readonly status: number,
@@ -151,7 +158,7 @@ export const compensationCases = {
       `/commerce/compensation-cases?ticketId=${encodeURIComponent(ticketId)}`,
     ),
   refresh: (caseId: string, ticketId: string | null) =>
-    call<{ case: CompensationCaseRow }>(
+    call<{ case: CompensationCaseRow; photos?: CasePhoto[] | null; photoCount?: number | null }>(
       'GET',
       `/commerce/compensation-cases/${encodeURIComponent(caseId)}${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`,
     ),

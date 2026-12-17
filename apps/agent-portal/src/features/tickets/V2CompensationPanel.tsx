@@ -19,6 +19,7 @@ import {
   type Yiji2AgentComplaintCode,
 } from '@yiji/shared-types';
 import {
+  type CasePhoto,
   CaseActionError,
   compensationCases,
   newIdempotencyKey,
@@ -119,6 +120,11 @@ function useRefusalText() {
           return en;
       }
     }
+    if (err.code === 'decided_in_portal')
+      return t('v2Case.error.decidedInPortal', {
+        defaultValue:
+          'Cases are decided in the Yiji admin portal right now, not in the CRM. Nothing was sent.',
+      });
     if (err.code === 'case_on_other_ticket')
       return err.ticketId
         ? t('v2Case.error.otherTicket', {
@@ -413,6 +419,81 @@ function ActionForm({
   );
 }
 
+/**
+ * THE CUSTOMER'S PHOTOS, read fresh from V2 on demand: each link works for
+ * 10 minutes and is never stored (partner API 0.7.0-draft).
+ */
+function CasePhotos({ c, ticketId }: { c: CompensationCaseRow; ticketId: string | null }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<
+    | { kind: 'idle' | 'loading' | 'error' }
+    | { kind: 'shown'; photos: CasePhoto[] | null; count: number | null }
+  >({ kind: 'idle' });
+  const load = async () => {
+    setState({ kind: 'loading' });
+    try {
+      const r = await compensationCases.refresh(c.case_id, ticketId);
+      setState({ kind: 'shown', photos: r.photos ?? null, count: r.photoCount ?? null });
+    } catch {
+      setState({ kind: 'error' });
+    }
+  };
+  return (
+    <div data-testid="v2-case-photos" className="space-y-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={state.kind === 'loading'}
+        onClick={() => void load()}
+      >
+        {state.kind === 'shown'
+          ? t('v2Case.photosReload', { defaultValue: 'Reload photos' })
+          : t('v2Case.photosShow', { defaultValue: 'Show the customer’s photos' })}
+      </Button>
+      {state.kind === 'error' && (
+        <p className="text-xs text-danger">
+          {t('v2Case.photosError', { defaultValue: 'Could not read the photos. Try again.' })}
+        </p>
+      )}
+      {state.kind === 'shown' &&
+        (state.photos === null ? (
+          <p className="text-xs text-muted-foreground">
+            {t('v2Case.photosUnavailable', {
+              defaultValue: 'Photos unavailable right now. Open them again in a moment.',
+            })}
+          </p>
+        ) : state.photos.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {t('v2Case.photosNone', { defaultValue: 'No photos on this case.' })}
+          </p>
+        ) : (
+          <>
+            <ul className="flex flex-wrap gap-2">
+              {state.photos.map((p, i) => (
+                <li key={p.id || i}>
+                  <a href={p.url} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={p.url}
+                      alt={t('v2Case.photoAlt', { defaultValue: 'Customer photo {{n}}', n: i + 1 })}
+                      className="h-24 w-24 rounded-xl object-cover ring-1 ring-foreground/10"
+                      loading="lazy"
+                    />
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="text-2xs text-muted-foreground">
+              {t('v2Case.photosExpire', {
+                defaultValue: 'The links work for 10 minutes. Reload to see them again later.',
+              })}
+            </p>
+          </>
+        ))}
+    </div>
+  );
+}
+
 /** The ticket's cases, or the Compensation cases page's lists. */
 function invalidateCases(qc: ReturnType<typeof useQueryClient>, ticketId: string | null) {
   void qc.invalidateQueries({ queryKey: ticketId ? [V2_CASES_QUERY, ticketId] : [V2_CASES_QUERY] });
@@ -468,6 +549,11 @@ export function CaseCard({
             id: c.case_id,
           })}
         </span>
+        {(c.trigger_mode === 'AUTO' || c.source === 'auto') && (
+          <Pill tone="highlight" size="sm">
+            {t('v2Case.autoTag', { defaultValue: 'Auto compensation' })}
+          </Pill>
+        )}
         <Countdown expiresAt={c.expires_at} status={c.status} />
       </header>
 
@@ -592,6 +678,8 @@ export function CaseCard({
           {c.complaint_text}
         </p>
       )}
+
+      {c.has_photos && <CasePhotos c={c} ticketId={ticketId} />}
 
       {c.status && YIJI2_CASE_TERMINAL_STATUSES.has(c.status) && (
         <p className="text-xs text-muted-foreground">
