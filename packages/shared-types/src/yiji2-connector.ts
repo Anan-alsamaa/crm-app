@@ -2637,6 +2637,12 @@ function checked<T>(
  * refusal is a `Yiji2RefusedError` (409 carries `reason`), an outage a
  * `Yiji2UnavailableError`; a write on an unknown case is `not_found`.
  */
+export interface Yiji2CompensationCasePage {
+  as_of: string;
+  cases: Yiji2CompensationCaseWire[];
+  next_after_id?: string | number | null;
+}
+
 export class Yiji2CompensationCases {
   constructor(private readonly t: Yiji2Transport) {}
 
@@ -2667,6 +2673,26 @@ export class Yiji2CompensationCases {
   /** `GET /compensation-cases/{id}`; null when V2 has no such case (or not in our countries). */
   async get(caseId: string): Promise<Yiji2CompensationCaseWire | null> {
     return this.t.request<Yiji2CompensationCaseWire>('GET', caseIdPath(caseId));
+  }
+
+  /**
+   * `GET /compensation-cases` (partner-v1 0.8.0-draft): cases changed since
+   * `updated_since`, oldest id first, `next_after_id` only when another page
+   * follows. `as_of` is V2's clock - the next run's `updated_since` comes
+   * from it, never from ours. No photos (read the single case for those).
+   */
+  async list(q: {
+    status?: string;
+    updated_since?: string;
+    after_id?: string;
+    limit?: number;
+  }): Promise<Yiji2CompensationCasePage> {
+    const out = await this.t.request<Yiji2CompensationCasePage>('GET', '/compensation-cases', {
+      query: q,
+    });
+    if (!out || !Array.isArray(out.cases))
+      throw new Yiji2UnavailableError('yiji2 answered no page');
+    return out;
   }
 
   private async write(

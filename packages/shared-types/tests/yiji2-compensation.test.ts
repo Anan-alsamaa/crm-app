@@ -577,6 +577,32 @@ describe('the HTTP transport reads data.reason of a 409 (fake fetch)', () => {
   });
 });
 
+describe('the case list (partner-v1 0.8.0-draft)', () => {
+  it('sends the window as a query and returns the page', async () => {
+    const t = {
+      request: vi.fn(async () => ({
+        as_of: '2026-12-17T10:00:00Z',
+        cases: [],
+        next_after_id: null,
+      })),
+    };
+    const page = await new Yiji2CompensationCases(t).list({
+      updated_since: '2026-12-17T09:00:00Z',
+      after_id: '5',
+      limit: 50,
+    });
+    expect(t.request).toHaveBeenCalledWith('GET', '/compensation-cases', {
+      query: { updated_since: '2026-12-17T09:00:00Z', after_id: '5', limit: 50 },
+    });
+    expect(page.as_of).toBe('2026-12-17T10:00:00Z');
+  });
+
+  it('an answer with no cases array is an outage, never "nothing changed"', async () => {
+    const t = { request: vi.fn(async () => null) };
+    await expect(new Yiji2CompensationCases(t).list({})).rejects.toThrow(/no page/);
+  });
+});
+
 /* ── Review follow-ups (18 Nov 2026) ───────────────────────────────────── */
 
 describe('yiji2RequestKey: one key per distinct request', () => {

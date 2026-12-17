@@ -192,7 +192,7 @@ async function compensationGrant(
 }
 
 /** Only the columns this event may change (status by the merge rule). */
-function rowPatch(
+export function rowPatch(
   stored: Row | null,
   incoming: CompensationCasePatch,
   at: string,

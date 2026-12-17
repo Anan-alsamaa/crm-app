@@ -1,6 +1,6 @@
 import type { Job, Queue } from 'bullmq';
 import type { Logger } from 'pino';
-import { readItem, readItems } from '@directus/sdk';
+import { createItem, readItem, readItems, updateItem } from '@directus/sdk';
 import {
   QUEUES,
   asCouponPushConnector,
@@ -40,6 +40,8 @@ import {
   YIJI2_COUPON_EVENT_JOB,
   Yiji2CompensationEventJob,
   YIJI2_COMPENSATION_EVENT_JOB,
+  COMPENSATION_CASES_COLLECTION,
+  compensationCasesOf,
 } from '@yiji/shared-types';
 import type { MailTransport } from '../mail/index.js';
 import type { YijiDirectusClient } from '@yiji/shared-config';
@@ -115,6 +117,11 @@ import {
   type PollRedis,
 } from './late-orders-poll.js';
 import { type CustomerMessageDeps } from './compensation-customer-message.js';
+import {
+  COMPENSATION_RECONCILE_JOB,
+  reconcileCompensationCases,
+  type CompensationReconcileDeps,
+} from './compensation-reconcile.js';
 import { applyLateOrdersEvent } from './late-orders-events.js';
 import {
   createTicketRepo,
@@ -391,7 +398,7 @@ function compensationMessageSender(
   redis: PollRedis,
   gateway: { url: string; token: string },
 ): CustomerMessageDeps {
-  const key = (eventId: string) => `compensation-message:sent:${eventId}`;
+  const key = (eventId: string) => envKey(`compensation-message:sent:${eventId}`);
   return {
     logger: deps.logger,
     async phoneOf(vendorId, customerId) {
@@ -425,6 +432,58 @@ function compensationMessageSender(
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`gateway answered ${res.status} for the compensation message`);
+    },
+  };
+}
+
+/** The reconcile job's reads and writes (rows only; no message, no notice). */
+function compensationReconcileDeps(
+  deps: ProcessorDeps,
+  redis: NonNullable<ProcessorDeps['redis']>,
+): CompensationReconcileDeps {
+  const r = redis as unknown as {
+    set(k: string, v: string): Promise<unknown>;
+    get(k: string): Promise<string | null>;
+  };
+  const windowKey = (vendorId: string) => envKey(`compensation-reconcile:since:${vendorId}`);
+  return {
+    logger: deps.logger,
+    async vendors() {
+      return (await deps.directus.request(
+        readItems(
+          'vendors' as never,
+          {
+            filter: { platform: { _eq: 'yiji2' }, status: { _eq: 'active' } },
+            fields: ['id'],
+            limit: 20,
+          } as never,
+        ),
+      )) as unknown as Array<{ id: string }>;
+    },
+    async listFor(vendorId) {
+      const api = compensationCasesOf(await connectorsFor(deps).connectorFor(vendorId));
+      return api ? (q) => api.list(q) : null;
+    },
+    async caseById(caseId) {
+      const rows = (await deps.directus.request(
+        readItems(
+          COMPENSATION_CASES_COLLECTION as never,
+          { filter: { case_id: { _eq: caseId } }, limit: 1 } as never,
+        ),
+      )) as unknown as Array<Record<string, unknown> & { id: string; case_id: string }>;
+      return rows[0] ?? null;
+    },
+    async createCase(row) {
+      await deps.directus.request(createItem(COMPENSATION_CASES_COLLECTION as never, row as never));
+    },
+    async updateCase(id, patch) {
+      await deps.directus.request(
+        updateItem(COMPENSATION_CASES_COLLECTION as never, id, patch as never),
+      );
+    },
+    window: {
+      get: (vendorId) => r.get(windowKey(vendorId)),
+      set: async (vendorId, since) => void (await r.set(windowKey(vendorId), since)),
     },
   };
 }
@@ -796,6 +855,14 @@ export const processors: Record<QueueName, Processor> = {
      * .decided / .escalated. Writes the case row (no ticket, owner 17 Dec), tells the mapped roles
      * of an escalation, and sends V2's message to the customer's chat. No Yiji call.
      */
+    if (job.name === COMPENSATION_RECONCILE_JOB) {
+      if (!deps.redis) {
+        deps.logger.warn('compensation reconcile: no Redis to keep its window - skipped');
+        return;
+      }
+      await reconcileCompensationCases(compensationReconcileDeps(deps, deps.redis));
+      return;
+    }
     if (job.name === YIJI2_COMPENSATION_EVENT_JOB) {
       const parsed = Yiji2CompensationEventJob.safeParse(job.data);
       if (!parsed.success) {
@@ -1114,6 +1181,10 @@ export const processors: Record<QueueName, Processor> = {
 
 export { scheduleReconcile } from './sla.js';
 export { scheduleLateOrdersPoll, DEFAULT_LATE_ORDERS_POLL_MS } from './late-orders-poll.js';
+export {
+  scheduleCompensationReconcile,
+  DEFAULT_COMPENSATION_RECONCILE_MS,
+} from './compensation-reconcile.js';
 export { scheduleInactivitySweep } from './automation.js';
 export { scheduleYijiVolumeAlert, DEFAULT_YIJI_VOLUME_ALERT_MS } from './yiji-volume-alert.js';
 export {

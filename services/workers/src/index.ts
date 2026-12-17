@@ -31,6 +31,8 @@ import {
   syncScheduledReports,
   scheduleLateOrdersPoll,
   DEFAULT_LATE_ORDERS_POLL_MS,
+  scheduleCompensationReconcile,
+  DEFAULT_COMPENSATION_RECONCILE_MS,
   scheduleYijiUsageRetention,
   scheduleYijiVolumeAlert,
   DEFAULT_YIJI_VOLUME_ALERT_MS,
@@ -358,6 +360,18 @@ async function main(): Promise<void> {
     logger.info({ everyMs: marketingSendMs }, 'marketing coupon sender scheduled (0 = off)');
   } catch (err) {
     logger.warn({ err: (err as Error).message }, 'marketing coupon sender could not be scheduled');
+  }
+
+  /* V2 case rows a missed webhook left stale (rows only). Runs only for an
+     ACTIVE yiji2 vendor, so it calls nothing until the owner activates one. */
+  const compensationReconcileMs = Number(
+    process.env.COMPENSATION_RECONCILE_MS ?? DEFAULT_COMPENSATION_RECONCILE_MS,
+  );
+  try {
+    await scheduleCompensationReconcile(queues[QUEUES.coupons], compensationReconcileMs);
+    logger.info({ everyMs: compensationReconcileMs }, 'compensation reconcile scheduled (0 = off)');
+  } catch (err) {
+    logger.warn({ err: (err as Error).message }, 'compensation reconcile could not be scheduled');
   }
 
   const lateOrdersPollMs = Number(process.env.LATE_ORDERS_POLL_MS ?? DEFAULT_LATE_ORDERS_POLL_MS);
