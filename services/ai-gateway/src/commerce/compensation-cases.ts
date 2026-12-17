@@ -317,6 +317,30 @@ interface Refusal {
   body: Record<string, unknown>;
 }
 
+/**
+ * THE CUSTOMER'S PHOTOS (partner API 0.7.0-draft). Only the one-case read
+ * sends them, each link good for 10 minutes: they are handed to the agent's
+ * screen as they are and NEVER stored (`record` keeps the case fields only).
+ * `photos: null` with a count = V2 could not sign the links in time.
+ */
+export function casePhotosOf(wire: unknown): {
+  photos: Array<{ id: string; url: string; expiresAt: string | null }> | null;
+  photoCount: number | null;
+} {
+  const w = (wire ?? {}) as { photos?: unknown; photo_count?: unknown };
+  const photoCount = typeof w.photo_count === 'number' ? w.photo_count : null;
+  if (!Array.isArray(w.photos)) return { photos: null, photoCount };
+  const photos = w.photos
+    .map((p) => (p ?? {}) as Record<string, unknown>)
+    .filter((p) => typeof p.url === 'string' && p.url.startsWith('https://'))
+    .map((p) => ({
+      id: String(p.id ?? ''),
+      url: p.url as string,
+      expiresAt: typeof p.url_expires_at === 'string' ? p.url_expires_at : null,
+    }));
+  return { photos, photoCount: photoCount ?? photos.length };
+}
+
 function refusalOf(err: unknown): Refusal | null {
   if (isUnknownVendor(err))
     /* The v2 vendor is inactive (or gone): nothing is sent anywhere. */
@@ -332,6 +356,20 @@ function refusalOf(err: unknown): Refusal | null {
         },
       };
     if (err.status === 404) return { status: 404, body: { error: 'not_found_on_v2' } };
+    /* The Administrator moved deciding to Yiji's admin portal
+       (contract section 0): nothing was written; the CRM must not offer
+       Approve / Reject while it says so. */
+    if (err.status === 403 && err.code === 'COMPENSATION_DECIDED_IN_PORTAL')
+      return {
+        status: 409,
+        body: {
+          error: 'decided_in_portal',
+          message: {
+            en: 'Cases are decided in the Yiji admin portal right now, not in the CRM.',
+            ar: 'يتم البت في الحالات حاليًا من بوابة إدارة ييجي، وليس من نظام CRM.',
+          },
+        },
+      };
     if (err.status === 401 || err.status === 403)
       return { status: 502, body: { error: 'v2_forbidden' } };
     return {
@@ -748,7 +786,7 @@ export async function registerCompensationCaseRoutes(
       const wire = await (await casesApi(c.vendor)).get(caseId);
       if (!wire) return fail(reply, 404, 'not_found_on_v2');
       const row = await record(wire, { vendor: c.vendor, ticket: c.row.ticket ?? null });
-      return reply.send({ data: { case: row } });
+      return reply.send({ data: { case: row, ...casePhotosOf(wire) } });
     } catch (err) {
       const r = refusalOf(err);
       if (r) return reply.code(r.status).send(r.body);

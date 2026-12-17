@@ -12,6 +12,7 @@ import {
   effectivePrivileges,
 } from '@yiji/shared-types';
 import {
+  casePhotosOf,
   APPROVE_COMPENSATION_CASES,
   LOG_COMPENSATION_CASES,
   registerCompensationCaseRoutes,
@@ -1026,5 +1027,62 @@ describe('a case without a ticket (the Compensation cases page)', () => {
       headers: auth('tok-approver'),
     });
     expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('V2 contract catch-up (17 Dec 2026)', () => {
+  it('photos: fresh https links are handed on, never stored; unsigned links say so', () => {
+    expect(
+      casePhotosOf({
+        photo_count: 2,
+        photos: [
+          { id: 1, url: 'https://cdn.example/p1.jpg', url_expires_at: '2026-12-17T10:10:00Z' },
+          { id: 2, url: 'http://insecure/p2.jpg' },
+        ],
+      }),
+    ).toEqual({
+      photos: [{ id: '1', url: 'https://cdn.example/p1.jpg', expiresAt: '2026-12-17T10:10:00Z' }],
+      photoCount: 2,
+    });
+    expect(casePhotosOf({ photo_count: 3 })).toEqual({ photos: null, photoCount: 3 });
+  });
+
+  it('a case read answers the photos but the stored row has no link', async () => {
+    const b = build();
+    const id = await seeded(b);
+    const wire = b.transport.cases.get(id)! as unknown as Record<string, unknown>;
+    wire.photo_count = 1;
+    wire.photos = [{ id: 9, url: 'https://cdn.example/p9.jpg', url_expires_at: 'x' }];
+    const res = await b.app.inject({
+      method: 'GET',
+      url: `/commerce/compensation-cases/${id}`,
+      headers: auth('tok-approver'),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.photos).toEqual([
+      { id: '9', url: 'https://cdn.example/p9.jpg', expiresAt: 'x' },
+    ]);
+    expect(JSON.stringify(b.store.rows)).not.toContain('cdn.example');
+  });
+
+  it('V2 deciding in its admin portal reads as a clear refusal, not a gateway error', async () => {
+    const b = build();
+    const id = await seeded(b);
+    const orig = b.transport.request.bind(b.transport);
+    b.transport.request = (async (method: string, path: string, o: unknown) => {
+      if (method === 'POST' && path.includes('/approve')) {
+        const { Yiji2RefusedError } = await import('@yiji/shared-types');
+        throw new Yiji2RefusedError('COMPENSATION_DECIDED_IN_PORTAL', 'decided in portal', 403);
+      }
+      return orig(method as never, path, o as never);
+    }) as typeof b.transport.request;
+    const res = await b.app.inject({
+      method: 'POST',
+      url: `/commerce/compensation-cases/${id}/approve`,
+      headers: auth('tok-approver'),
+      payload: { idempotencyKey: key('portal'), reason: 'late' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'decided_in_portal' });
   });
 });

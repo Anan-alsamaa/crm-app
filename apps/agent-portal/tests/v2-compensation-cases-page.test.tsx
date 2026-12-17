@@ -126,4 +126,41 @@ describe('Compensation cases page', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
   });
+
+  it('shows the customer photos from a fresh read (never stored)', async () => {
+    client.queue.mockResolvedValue({
+      view: 'open',
+      cases: [caseRow({ has_photos: true } as Partial<CompensationCaseRow>)],
+    });
+    client.refresh.mockResolvedValue({
+      case: caseRow(),
+      photos: [{ id: 'p1', url: 'https://cdn.example/p1.jpg', expiresAt: null }],
+      photoCount: 1,
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the customer’s photos' }));
+    const img = await screen.findByAltText('Customer photo 1');
+    expect(img.getAttribute('src')).toBe('https://cdn.example/p1.jpg');
+    expect(client.refresh).toHaveBeenCalledWith('900001', null);
+  });
+
+  it('tags a case V2 raised automatically as Auto compensation', async () => {
+    client.queue.mockResolvedValue({
+      view: 'open',
+      cases: [caseRow({ trigger_mode: 'AUTO' } as Partial<CompensationCaseRow>)],
+    });
+    page();
+    expect(await screen.findByText('Auto compensation')).toBeTruthy();
+  });
+
+  it('says so when the Administrator moved deciding to the Yiji portal', async () => {
+    const { CaseActionError } = await import('../src/lib/compensation-cases-client.js');
+    client.queue.mockResolvedValue({ view: 'open', cases: [caseRow()] });
+    client.act.mockRejectedValue(new CaseActionError(409, 'decided_in_portal', null, null, null));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    fireEvent.change(screen.getByLabelText('Reason (required)'), { target: { value: 'ok' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' }).at(-1)!);
+    expect(await screen.findByText(/decided in the Yiji admin portal/)).toBeTruthy();
+  });
 });
