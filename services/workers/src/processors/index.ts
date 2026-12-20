@@ -57,7 +57,12 @@ import {
 } from './automation.js';
 import { processImportJob, type ImportsDeps } from './imports.js';
 import { processReportJob, type ReportsDeps } from './reports.js';
-import { couponLockKey, processCouponPushJob, type CouponPushLock } from './coupon-push.js';
+import {
+  couponLockKey,
+  processCouponPushJob,
+  setStagingCouponBranch,
+  type CouponPushLock,
+} from './coupon-push.js';
 import {
   COUPON_EDIT_LOCK_MS,
   COUPON_EDIT_RECOVER_JOB,
@@ -221,6 +226,12 @@ function stagingOnlyPhone(varName: string): string | undefined {
 }
 
 const redirectCouponsTo = stagingOnlyPhone('COUPON_REDIRECT_PHONE');
+/* Staging's test branch (owner, 2026-12-20): same production guard; only
+   meaningful with the phone redirect, so refuse it alone. */
+const stagingBranchSpec = stagingOnlyPhone('COUPON_REDIRECT_RESTAURANT');
+if (stagingBranchSpec && !redirectCouponsTo)
+  throw new Error('COUPON_REDIRECT_RESTAURANT is set without COUPON_REDIRECT_PHONE. Unset it.');
+setStagingCouponBranch(stagingBranchSpec);
 
 /* Branch notifications to SaraPOS (owner, 2026-10-29): off unless the three
    SARAPOS_* settings are set. Read once - and a staging redirect on a worker

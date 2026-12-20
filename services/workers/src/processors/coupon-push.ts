@@ -561,6 +561,36 @@ export function couponBranchIds(row: CouponApprovalRow): {
   };
 }
 
+/**
+ * STAGING ONLY (owner, 2026-12-20): "all coupons on test/staging should go to
+ * my number and for the branch casapasta lab". COUPON_REDIRECT_RESTAURANT =
+ * "<Yiji brand name>:<Yiji restaurant id>", set once at startup by
+ * processors/index.ts (behind the same production guard as the phone). It
+ * applies ONLY together with `redirectCouponsTo`, which production never has,
+ * and it outranks the row and Yiji's order, like the phone redirect.
+ */
+let stagingCouponBranch: { restaurantId: number; brandId?: number } | null = null;
+
+export function setStagingCouponBranch(
+  spec: string | undefined,
+): { restaurantId: number; brandId?: number } | null {
+  const s = (spec ?? '').trim();
+  stagingCouponBranch = null;
+  if (!s) return null;
+  const i = s.lastIndexOf(':');
+  const brand = i > 0 ? s.slice(0, i).trim() : '';
+  const restaurantId = Number(s.slice(i + 1).trim());
+  if (i < 0 || !Number.isInteger(restaurantId) || restaurantId <= 0)
+    throw new Error(
+      `COUPON_REDIRECT_RESTAURANT must be "<Yiji brand name>:<restaurant id>", got "${s}"`,
+    );
+  const b = brand ? brandIdForOrder(brand) : null;
+  if (b && !b.matched)
+    throw new Error(`COUPON_REDIRECT_RESTAURANT names an unknown Yiji brand "${brand}"`);
+  stagingCouponBranch = { restaurantId, ...(b ? { brandId: b.brandId } : {}) };
+  return stagingCouponBranch;
+}
+
 export function yijiCouponPayload(
   row: CouponApprovalRow,
   /**
@@ -596,7 +626,10 @@ export function yijiCouponPayload(
   },
 ): Record<string, unknown> {
   const orderId = num(couponOrderId(row));
-  const branch = couponBranchIds(row);
+  const testBranch = opts?.redirectCouponsTo?.trim() ? stagingCouponBranch : null;
+  const branch = testBranch ?? couponBranchIds(row);
+  /* On staging the test branch outranks Yiji's order too. */
+  const branchOrder = testBranch ? null : order;
   const window = row.valid_from && row.valid_to ? couponWindow(row.valid_from, row.valid_to) : null;
   const amount = num(row.coupon_value);
   const percent = num(row.coupon_percent);
@@ -900,11 +933,11 @@ export function yijiCouponPayload(
       friday: true,
       // Only ever THEIR ids: the order's when it was read, else the CRM's own
       // record of them (couponBranchIds) - never missing, never a guess.
-      ...((order?.restaurantId ?? branch.restaurantId) != null
-        ? { restaurantId: order?.restaurantId ?? branch.restaurantId }
+      ...((branchOrder?.restaurantId ?? branch.restaurantId) != null
+        ? { restaurantId: branchOrder?.restaurantId ?? branch.restaurantId }
         : {}),
-      ...((order?.brandId ?? branch.brandId) != null
-        ? { brandId: order?.brandId ?? branch.brandId }
+      ...((branchOrder?.brandId ?? branch.brandId) != null
+        ? { brandId: branchOrder?.brandId ?? branch.brandId }
         : {}),
       ...(window
         ? {
