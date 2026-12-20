@@ -1243,6 +1243,9 @@ jobs:
           export YIJI_ADMIN_EMAIL=$(node -e 'console.log(require("/tmp/wenv.json").find(e=>e.name==="YIJI_ADMIN_EMAIL")?.value??"")')
           export YIJI_ADMIN_PASSWORD=$(node -e 'console.log(require("/tmp/wenv.json").find(e=>e.name==="YIJI_ADMIN_PASSWORD")?.value??"")')
           echo "::add-mask::$YIJI_ADMIN_PASSWORD"
+          # The worker falls back to this admin token when the CRM account is refused; the probe must too.
+          export YIJI_BACKUP_TOKEN=$(node -e 'console.log(require("/tmp/wenv.json").find(e=>e.name==="YIJI_BACKUP_TOKEN")?.value??"")')
+          [ -n "$YIJI_BACKUP_TOKEN" ] && echo "::add-mask::$YIJI_BACKUP_TOKEN"
           rm -f /tmp/wenv.json
 
           fail=$guard
