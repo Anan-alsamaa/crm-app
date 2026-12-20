@@ -44,6 +44,7 @@ import {
   vendorSecretEnvNames,
 } from './lib/vendor-checks.mjs';
 import { installRetryingFetch } from './lib/retry-fetch.mjs';
+import { couponProbeVerdict } from './lib/yiji-coupon-probe.mjs';
 installRetryingFetch();
 const API = (process.env.API ?? '').replace(/\/$/, '');
 const ENV = process.env.ENV ?? 'staging';
@@ -406,13 +407,19 @@ if (Y && process.env.YIJI_ADMIN_EMAIL && process.env.YIJI_ADMIN_PASSWORD) {
 await check('EMA-23', 'Yiji coupon service signs in', async () => (Y ? !!yijiToken : 'skip'));
 await check('EMA-23', 'Yiji accepts our coupon endpoint (probe that creates nothing)', async () => {
   if (!yijiToken) return 'skip';
-  const r = await fetch(`${Y}/api/CouponUserOrder/CreateCouponUserFromOrder`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${yijiToken}`, 'content-type': 'application/json' },
-    body: '',
-  });
-  // 400 = reachable and permitted (empty body refused); 401/403 = we lost access.
-  return { ok: r.status === 400, detail: `HTTP ${r.status}` };
+  const probe = async (token) =>
+    (
+      await fetch(`${Y}/api/CouponUserOrder/CreateCouponUserFromOrder`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: '',
+      })
+    ).status;
+  // Same order as the worker: CRM account first, backup token only on a refusal.
+  const crm = await probe(yijiToken);
+  const backupToken = (process.env.YIJI_BACKUP_TOKEN ?? '').trim().replace(/^Bearer\s+/i, '');
+  const backup = (crm === 401 || crm === 403) && backupToken ? await probe(backupToken) : null;
+  return couponProbeVerdict({ crm, backup });
 });
 /*
  * THE COUPON PIPELINES, LIVE (owner, 2026-10-07: "these processes should be
