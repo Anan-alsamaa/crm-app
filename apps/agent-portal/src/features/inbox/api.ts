@@ -97,6 +97,11 @@ export interface ConversationMessage {
   /** Client-only: an optimistic message awaiting the server echo. */
   pending?: boolean;
   /**
+   * Client-only: the gateway refused this reply because another agent took the
+   * chat first; holds that agent's name ('' when unknown). See reply-refused.ts.
+   */
+  refusedTakenBy?: string;
+  /**
    * Client-only: WHICH CONVERSATION this was accepted into.
    *
    * Stamped on every socket-delivered and optimistic message so the renderer can
