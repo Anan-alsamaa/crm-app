@@ -398,7 +398,14 @@
     "moveTeamTitle": "Hand this chat over to {{team}}?",
     "moveBody": "{{from}} has this chat now. They stop seeing it as theirs and the new owner is notified.",
     "moveTeamBody": "{{from}} has this chat now. It will be given to someone in that team.",
-    "moveConfirm": "Move chat"
+    "moveConfirm": "Move chat",
+    "replyRefused": {
+      "toast": "Another agent already took this chat. Your reply was not sent.",
+      "toastNamed": "{{name}} already took this chat. Your reply was not sent.",
+      "label": "Not sent - {{name}} already took this chat",
+      "labelUnnamed": "Not sent - another agent already took this chat",
+      "dismiss": "Dismiss"
+    }
   },
   "sidebar": {
     "contact": "Contact",

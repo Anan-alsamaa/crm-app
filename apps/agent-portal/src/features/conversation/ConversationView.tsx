@@ -65,6 +65,7 @@ import {
   canOfferMessageActions,
 } from './message-edits.js';
 import { agentSenderLabel, clockTime, sameAgentSender } from './message-meta.js';
+import { markRepliesRefused, takenByNameOf } from './reply-refused.js';
 
 let seq = 0;
 const clientId = () => `a${Date.now()}_${seq++}`;
@@ -427,6 +428,23 @@ export function ConversationView({
       // happened. Surface them as a toast so the agent knows to retry.
       const onSocketError = (e: { code?: string; message?: string }) => {
         const code = e?.code ?? 'unknown';
+        /* Another agent took the chat first: the bubble says so itself,
+           instead of "Sending…" forever (22 Dec 2026, reply-refused.ts). */
+        if (code === 'conversation_taken') {
+          const name = takenByNameOf(e?.message);
+          setLive((prev) => markRepliesRefused(prev, name));
+          toast.error(
+            name
+              ? t('conversation.replyRefused.toastNamed', {
+                  name,
+                  defaultValue: '{{name}} already took this chat. Your reply was not sent.',
+                })
+              : t('conversation.replyRefused.toast', {
+                  defaultValue: 'Another agent already took this chat. Your reply was not sent.',
+                }),
+          );
+          return;
+        }
         toast.error(
           t(`conversation.socketError.${code}`, {
             defaultValue: e?.message || t('errors.actionFailed', { ns: 'common' }),
@@ -1508,6 +1526,8 @@ export function ConversationView({
                                       isLast && !isAgent && !isSystem && 'rounded-es-md',
                                       // Optimistic message: dim until the server confirms.
                                       m.pending && 'opacity-60',
+                                      m.refusedTakenBy !== undefined &&
+                                        'opacity-50 line-through decoration-1',
                                     )}
                                   >
                                     <p className="whitespace-pre-wrap">
@@ -1577,23 +1597,54 @@ export function ConversationView({
                               {/* EMA-78 (ops, 2026-10-18): the time of EVERY
                                   message, in the viewer's local time; the day
                                   is the separator above the run. */}
-                              {(m.pending || !!clockTime(m.date_created)) && (
-                                <time
-                                  dateTime={m.date_created ?? undefined}
-                                  title={formatDateTime(m.date_created)}
-                                  className={cn(
-                                    'inline-flex items-center gap-1 px-1.5 text-2xs tabular-nums',
-                                    m.pending
-                                      ? 'font-medium text-primary'
-                                      : 'text-muted-foreground',
-                                  )}
+                              {m.refusedTakenBy !== undefined && (
+                                <div
+                                  role="status"
+                                  className="inline-flex items-center gap-1.5 px-1.5 text-2xs font-medium text-destructive"
                                 >
-                                  {m.pending && <ClockIcon size={11} aria-hidden />}
-                                  {m.pending
-                                    ? t('conversation.sending', { defaultValue: 'Sending…' })
-                                    : clockTime(m.date_created)}
-                                </time>
+                                  <span>
+                                    {m.refusedTakenBy
+                                      ? t('conversation.replyRefused.label', {
+                                          name: m.refusedTakenBy,
+                                          defaultValue:
+                                            'Not sent - {{name}} already took this chat',
+                                        })
+                                      : t('conversation.replyRefused.labelUnnamed', {
+                                          defaultValue:
+                                            'Not sent - another agent already took this chat',
+                                        })}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setLive((prev) => prev.filter((x) => x.id !== m.id))
+                                    }
+                                    className="rounded px-1 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    {t('conversation.replyRefused.dismiss', {
+                                      defaultValue: 'Dismiss',
+                                    })}
+                                  </button>
+                                </div>
                               )}
+                              {m.refusedTakenBy === undefined &&
+                                (m.pending || !!clockTime(m.date_created)) && (
+                                  <time
+                                    dateTime={m.date_created ?? undefined}
+                                    title={formatDateTime(m.date_created)}
+                                    className={cn(
+                                      'inline-flex items-center gap-1 px-1.5 text-2xs tabular-nums',
+                                      m.pending
+                                        ? 'font-medium text-primary'
+                                        : 'text-muted-foreground',
+                                    )}
+                                  >
+                                    {m.pending && <ClockIcon size={11} aria-hidden />}
+                                    {m.pending
+                                      ? t('conversation.sending', { defaultValue: 'Sending…' })
+                                      : clockTime(m.date_created)}
+                                  </time>
+                                )}
                             </div>
                           );
                         })}
