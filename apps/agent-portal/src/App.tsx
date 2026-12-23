@@ -157,7 +157,7 @@ function Rail({ ctx, sections }: { ctx: AppShellRailContext; sections: NavSectio
       {/* Sections */}
       <div
         className={cn(
-          'flex-1 overflow-y-auto overflow-x-hidden py-3 space-y-4',
+          'min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain py-3 space-y-4',
           isCollapsed ? 'px-2' : 'px-2.5',
         )}
       >
