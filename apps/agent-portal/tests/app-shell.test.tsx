@@ -59,6 +59,23 @@ describe('AppShell', () => {
     fireEvent.click(menu);
     expect(menu).toHaveAttribute('aria-expanded', 'true');
   });
+
+  /*
+   * 23 Dec 2026, owner: the mobile menu "doesnt allow scroll" in BOTH portals.
+   * The drawer carried `relative` (shared rail class) AND `absolute`; `cn` only
+   * joins, and `.relative` comes later in the stylesheet, so it won: the
+   * drawer grew to its content's height, `inset-y-0` did nothing, and the
+   * menu inside could never scroll. It must be absolutely positioned only.
+   */
+  it('mobile: the drawer is pinned to the screen height, never relative', () => {
+    mockMatchMedia(false);
+    renderShell();
+    const drawer = document.getElementById('app-mobile-nav')!;
+    const classes = drawer.className.split(/\s+/);
+    expect(classes).toContain('absolute');
+    expect(classes).toContain('inset-y-0');
+    expect(classes).not.toContain('relative');
+  });
 });
 
 /** The top-nav layout: `navBar` replaces the desktop side rail with two bars. */
