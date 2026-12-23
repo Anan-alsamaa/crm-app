@@ -67,8 +67,13 @@ export interface AppShellProps {
 // Vertical gradient rather than a flat fill: the rail is the tallest surface on
 // screen, and a single flat colour makes it read as a slab. Same hue top to
 // bottom so it still reads as one brand surface.
+/* NO position utility here (23 Dec 2026). `cn` only joins, so the drawer's
+   `absolute` sat beside a `relative` from this list - and `.relative` comes
+   later in the stylesheet, so it won: the drawer grew to its content, ignored
+   `inset-y-0`, and its menu could never scroll on a phone. Each caller adds
+   its own position. */
 const RAIL_CLASS =
-  'relative z-30 flex shrink-0 flex-col bg-gradient-to-b from-rail to-rail-deep text-rail-foreground';
+  'z-30 flex shrink-0 flex-col bg-gradient-to-b from-rail to-rail-deep text-rail-foreground';
 
 export function AppShell({
   rail,
@@ -118,7 +123,11 @@ export function AppShell({
       <nav
         aria-label={navLabel}
         style={{ width }}
-        className={cn(RAIL_CLASS, !dragging && 'transition-[width] duration-150 ease-out')}
+        className={cn(
+          'relative',
+          RAIL_CLASS,
+          !dragging && 'transition-[width] duration-150 ease-out',
+        )}
       >
         {rail({ variant: 'desktop', collapsed: width < 140, onNavigate: () => {} })}
         {/* Drag handle — 6px hit area on the trailing edge */}
